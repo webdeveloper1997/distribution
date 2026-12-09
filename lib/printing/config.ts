@@ -1,0 +1,6 @@
+export type PrinterConfig={layoutVersion:3;enabled:boolean;columns:number;textScale:1|2;company:string;phone:string;footer:string};
+export const DEFAULT_PRINTER:PrinterConfig={layoutVersion:3,enabled:false,columns:30,textScale:1,company:'CHAUDHARY TRADERS',phone:'',footer:'Thank you for your business'};
+export const printerKey=(scope:string)=>scope+':thermal-printer-v1';
+export function printerConfig(value:unknown):PrinterConfig{const v=value&&typeof value==='object'?value as Partial<Omit<PrinterConfig,'layoutVersion'>>&{layoutVersion?:number}:{};return {layoutVersion:3,enabled:v.enabled===true,columns:v.layoutVersion===3&&Number.isInteger(v.columns)&&v.columns!>=24&&v.columns!<=30?v.columns!:30,textScale:v.layoutVersion===3&&v.textScale===2?2:1,company:typeof v.company==='string'&&v.company.trim()?v.company.slice(0,100):DEFAULT_PRINTER.company,phone:typeof v.phone==='string'?v.phone.slice(0,40):'',footer:typeof v.footer==='string'?v.footer.slice(0,160):DEFAULT_PRINTER.footer};}
+export function loadPrinterConfig(scope:string){try{return printerConfig(JSON.parse(localStorage.getItem(printerKey(scope))??'null'));}catch{return {...DEFAULT_PRINTER};}}
+export function savePrinterConfig(scope:string,config:PrinterConfig){localStorage.setItem(printerKey(scope),JSON.stringify(printerConfig(config)));}

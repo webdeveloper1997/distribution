@@ -1,0 +1,9 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "printEvents",
+      "queryScope": "COLLECTION",
+      "fields": [{ "fieldPath": "__name__", "order": "DESCENDING" }]
+    }
+  ]
+}

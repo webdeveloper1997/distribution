@@ -1,0 +1,9 @@
+// Synthetic data only. Prints no jobs and never connects to Firebase.
+import {writeFileSync} from 'node:fs';
+import {DEFAULT_PRINTER} from '../lib/printing/config';
+import {transactionDocument} from '../lib/printing/receipt-builder';
+import {makeTradeLine} from '../lib/stock-trade';
+import type {Entry,Retailer} from '../lib/ledger';
+const items=[{productId:'one',brandName:'ZIC',name:'M5 20W40 0.7L',quantityPieces:3,pricePaisa:100000,volumeMl:700,piecesPerCarton:12,priceBasis:'piece' as const},{productId:'two',brandName:'ZIC',name:'M5 20W40 1L',quantityPieces:3,pricePaisa:140000,volumeMl:1000,piecesPerCarton:12,priceBasis:'piece' as const},{productId:'three',brandName:'ZIC',name:'M3 20W50 3L',quantityPieces:2,pricePaisa:350000,volumeMl:3000,piecesPerCarton:4,priceBasis:'piece' as const},{productId:'four',brandName:'Oman Oil',name:'Oman Oil 0.7L',quantityPieces:24,pricePaisa:600000,volumeMl:700,piecesPerCarton:12,priceBasis:'carton' as const}].map(makeTradeLine);
+const sale:Entry={id:'sample-sale',retailerId:'sample-shop',type:'sale',amount:2600000,discountPaisa:20000,items,date:'2026-12-02',createdAt:'2026-12-02T07:00:00Z',createdBy:'sample-recorder',createdName:'Sample Salesperson',status:'approved',number:'INV-010000',customerBalanceBefore:-500000,note:'',dueDate:''},recovery:Entry={...sale,id:'sample-sale-recovery',type:'recovery',amount:1000000,items:undefined,discountPaisa:undefined,number:'REC-010000',paymentAccount:'albaraka-ct',customerBalanceBefore:500000},retailer:Retailer={id:'sample-shop',name:'Sample Auto Store',area:'',phone:'',location:'',asOf:'2026-12-01',opening:[500000,0,0,0]};
+const document=transactionDocument(sale,retailer,DEFAULT_PRINTER,{recovery});document.lines.splice(2,0,{text:'SAMPLE ONLY',align:'center'});writeFileSync(process.argv[2]??'/tmp/thermal-template-document.json',JSON.stringify(document,null,2));

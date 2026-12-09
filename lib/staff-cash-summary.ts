@@ -1,0 +1,2 @@
+import type {Expense,StaffCash} from './expenses';
+export function staffCashSummary(wallet:StaffCash|undefined,expenses:Expense[],uid:string,legacyPending=0){const confirmed=wallet?.balance??0,pendingCollections=(wallet?.pending??0)+legacyPending,pendingExpenses=expenses.filter(e=>e.staffId===uid&&e.account==='staff'&&e.status==='pending').reduce((n,e)=>n+e.amount,0);return {confirmed,pendingCollections,pendingExpenses,remaining:confirmed+pendingCollections-pendingExpenses,pending:pendingCollections!==0||pendingExpenses!==0};}

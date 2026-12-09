@@ -1,0 +1,81 @@
+// Google's rules testing service evaluates these synthetic records; no live documents are written.
+import {readFile,writeFile} from 'node:fs/promises';import {api} from './setup-cloud.mjs';
+const source={files:[{name:'firestore.rules',content:await readFile('firestore.rules','utf8')}]};
+const original={retailerId:'r1',type:'recovery',amount:50000,date:'2026-10-20',note:'Cash',dueDate:'',createdAt:'synthetic-created-at-001'};
+const revision={amount:50000,date:original.date,note:original.note,editedAt:'synthetic-edit-001'};
+const updated={...original,amount:70000,updatedAt:revision.editedAt,updatedBy:'test-admin',revisions:[revision]};
+const profile={name:'Test account',phone:'03001234567',location:'Test address',area:'Test area',asOf:'2026-10-20',opening:[0,0,0,100000]};
+const tests=[];
+// The Rules Test API interprets RFC3339 values as timestamps. Non-time string
+// fields use synthetic labels so the fixture tests their actual Firestore type.
+const testTime='2026-11-25T12:00:00Z';
+const signalMock={function:'getAfter',args:[{anyValue:{}}],result:{value:{data:{...profile,ledgerUpdatedAt:testTime}}}};
+function check(label,expectation,before,after,collection='entries'){if(collection==='entries'&&'updatedAt' in after)after={...after,updatedBy:'test-admin'};tests.push({label,test:{expectation,request:{path:`/databases/(default)/documents/${collection}/test-record`,method:'update',auth:{uid:'test-admin'},time:testTime,resource:{data:after}},resource:{data:before},functionMocks:[signalMock,{function:'get',args:[{anyValue:{}}],result:{value:{data:{...profile,active:true,role:'admin'}}}}],expressionReportLevel:'VISITED'}});}
+check('recovery correction with retained previous values','ALLOW',original,updated);
+const sale={...original,type:'sale'};check('credit sale correction','ALLOW',sale,{...updated,type:'sale'});
+check('correction without previous values','DENY',original,{...original,amount:70000});
+check('cannot change retailer','DENY',original,{...updated,retailerId:'r2'});
+check('cannot change transaction type','DENY',original,{...updated,type:'sale'});
+check('cannot rewrite creation time','DENY',original,{...updated,createdAt:'new'});
+check('cannot use zero amount','DENY',original,{...updated,amount:0});
+check('cannot omit prior revisions','DENY',updated,{...updated,amount:80000,updatedAt:'synthetic-edit-002',revisions:[]});
+check('retailer notes can be added','ALLOW',profile,{...profile,notes:'Closes at noon'},'retailers');
+check('retailer notes can be cleared','ALLOW',{...profile,notes:'Old note'},{...profile,notes:''},'retailers');
+check('retailer can be renamed without changing account identity','ALLOW',profile,{...profile,name:'Test account - Branch 2'},'retailers');
+check('empty retailer name is rejected','DENY',profile,{...profile,name:''},'retailers');
+check('oversized retailer name is rejected','DENY',profile,{...profile,name:'x'.repeat(201)},'retailers');
+check('rename cannot change starting date','DENY',profile,{...profile,name:'Renamed',asOf:'2026-11-22'},'retailers');
+check('retailer opening balance cannot change','DENY',profile,{...profile,opening:[1,2,3,4]},'retailers');
+check('imported source cannot change','DENY',{sourceName:'Original'},{sourceName:'Edited'},'ledgerArchives');
+const newProfile={...profile,notes:'Shop notes',source:'manual'};
+function createCheck(label,expectation,data,collection='retailers'){if(['entries','dailySalesReports'].includes(collection))data={...data,createdBy:'test-admin'};if(collection==='entries')data={...data,createdRole:'admin',status:'approved'};tests.push({label,test:{expectation,request:{path:`/databases/(default)/documents/${collection}/new-test-record`,method:'create',auth:{uid:'test-admin'},time:testTime,resource:{data}},functionMocks:[signalMock,{function:'exists',args:[{anyValue:{}}],result:{value:true}},{function:'get',args:[{anyValue:{}}],result:{value:{data:{...profile,active:true,role:'admin'}}}}],expressionReportLevel:'VISITED'}});}
+createCheck('new retailer with zero opening balance','ALLOW',{...newProfile,opening:[0,0,0,0]});
+createCheck('new retailer with aged opening balance','ALLOW',newProfile);
+createCheck('new retailer cannot omit required fields','DENY',{name:'Test only'});
+createCheck('new retailer cannot have negative opening debt','DENY',{...newProfile,opening:[0,0,0,-1]});
+createCheck('new retailer cannot have extra aging bucket','DENY',{...newProfile,opening:[0,0,0,0,1]});
+createCheck('new retailer cannot exceed balance limit','DENY',{...newProfile,opening:[10000000000,1,0,0]});
+createCheck('new retailer cannot pretend to be source import','DENY',{...newProfile,source:'imported'});
+createCheck('new retailer cannot have empty name','DENY',{...newProfile,name:''});
+check('verified balance tag can be applied','ALLOW',profile,{...profile,balanceVerified:true},'retailers');
+check('verified balance tag can be removed','ALLOW',{...profile,balanceVerified:true},{...profile,balanceVerified:false},'retailers');
+check('verified balance flag must be boolean','DENY',profile,{...profile,balanceVerified:'yes'},'retailers');
+const adjustment={...original,type:'adjustment',amount:-2500,note:'Reconciled with shop ledger'};
+check('adjustment correction preserves prior signed amount','ALLOW',adjustment,{...adjustment,amount:5000,updatedAt:revision.editedAt,revisions:[{amount:adjustment.amount,date:adjustment.date,note:adjustment.note,editedAt:revision.editedAt}]});
+check('zero adjustment correction is rejected','DENY',adjustment,{...adjustment,amount:0,updatedAt:revision.editedAt,revisions:[{amount:adjustment.amount,date:adjustment.date,note:adjustment.note,editedAt:revision.editedAt}]});
+check('adjustment cannot change opening balance','DENY',profile,{...profile,balanceVerified:true,opening:[1,0,0,0]},'retailers');
+const saleWithGoods={...sale,goodsDelivered:'12 bottles'};
+check('legacy sale can acquire optional goods','ALLOW',sale,{...updated,type:'sale',goodsDelivered:'2 cartons'});
+check('sale goods correction preserves previous description','ALLOW',saleWithGoods,{...updated,type:'sale',goodsDelivered:'2 cartons',revisions:[{...revision,goodsDelivered:'12 bottles'}]});
+check('cannot omit previous goods from correction history','DENY',saleWithGoods,{...updated,type:'sale',goodsDelivered:'2 cartons'});
+check('recovery cannot acquire goods','DENY',original,{...updated,goodsDelivered:'Goods'});
+const dsr={date:'2026-11-22',salesman:'QA Salesman',route:'QA Route',rows:[{name:'Unlisted QA shop',goods:'12 bottles',bill:10000,cash:5000,online:2000,balance:null,note:''}],expenses:1000,expenseNote:'Lunch',handedOver:2000,createdAt:'synthetic-report-created-at-001',reviewed:false};
+createCheck('standalone DSR accepts free-text retailer names','ALLOW',dsr,'dailySalesReports');
+createCheck('DSR rejects removed cash-transfer option','DENY',{...dsr,deposited:1000},'dailySalesReports');
+createCheck('DSR requires route','DENY',{...dsr,route:''},'dailySalesReports');
+createCheck('DSR requires at least one retailer','DENY',{...dsr,rows:[]},'dailySalesReports');
+createCheck('DSR rejects oversized row list','DENY',{...dsr,rows:Array(51).fill(dsr.rows[0])},'dailySalesReports');
+createCheck('DSR rejects negative expenses','DENY',{...dsr,expenses:-1},'dailySalesReports');
+createCheck('DSR expenses require description','DENY',{...dsr,expenseNote:''},'dailySalesReports');
+check('DSR can be marked reviewed','ALLOW',dsr,{...dsr,reviewed:true},'dailySalesReports');
+check('DSR submitted financial figures cannot change','DENY',dsr,{...dsr,handedOver:1},'dailySalesReports');
+check('DSR row figures cannot change','DENY',dsr,{...dsr,rows:[{...dsr.rows[0],cash:1}]},'dailySalesReports');
+function deleteCheck(label,expectation,collection,data){tests.push({label,test:{expectation,request:{path:`/databases/(default)/documents/${collection}/test-record`,method:'delete',auth:{uid:'test-admin'}},resource:{data},expressionReportLevel:'VISITED'}});}
+deleteCheck('DSR deletion without fresh code authorization is denied','DENY','dailySalesReports',dsr);
+deleteCheck('retailer deletion remains denied','DENY','retailers',profile);
+deleteCheck('financial entry deletion remains denied','DENY','entries',original);
+deleteCheck('source archive deletion remains denied','DENY','ledgerArchives',{sourceName:'Original'});
+createCheck('entry creation carries an atomic account signal','ALLOW',original,'entries');
+const unsignaled=structuredClone(tests.at(-1));unsignaled.label='entry creation without an account signal is denied';unsignaled.test.expectation='DENY';unsignaled.test.functionMocks[0].result.value.data.ledgerUpdatedAt='older';tests.push(unsignaled);
+check('server timestamp signal is allowed','ALLOW',profile,{...profile,ledgerUpdatedAt:testTime},'retailers');
+check('clients cannot forge a string signal','DENY',profile,{...profile,ledgerUpdatedAt:'not-a-timestamp'},'retailers');
+check('old timestamps cannot invalidate an account','DENY',profile,{...profile,ledgerUpdatedAt:'2026-11-24T12:00:00Z'},'retailers');
+check('signals cannot change opening balances','DENY',profile,{...profile,ledgerUpdatedAt:testTime,opening:[1,0,0,0]},'retailers');
+const anonymous=structuredClone(tests.find(t=>t.label==='new retailer with zero opening balance'));anonymous.label='anonymous retailer creation denied';anonymous.test.expectation='DENY';delete anonymous.test.request.auth;tests.push(anonymous);
+const disabled=structuredClone(tests.find(t=>t.label==='new retailer with zero opening balance'));disabled.label='inactive account creation denied';disabled.test.expectation='DENY';disabled.test.functionMocks.find(m=>m.function==='get').result.value.data.active=false;tests.push(disabled);
+const result=await api('https://firebaserules.googleapis.com/v1/projects/credit-recovery-88d3b:test','POST',{source,testSuite:{testCases:tests.map(t=>t.test)}});
+await writeFile('/tmp/recovery-edit-rules-tests.json',JSON.stringify(result,null,2));
+const outcomes=result.testResults||[];if(result.issues?.some(i=>i.severity==='ERROR'))throw Error(JSON.stringify(result.issues));
+if(outcomes.length!==tests.length)throw Error('Unexpected test result: '+JSON.stringify(result));
+let failed=false;for(let i=0;i<outcomes.length;i++){console.log(outcomes[i].state,tests[i].label);if(outcomes[i].state!=='SUCCESS')failed=true;}
+if(failed)throw Error('See /tmp/recovery-edit-rules-tests.json for rule test failures');

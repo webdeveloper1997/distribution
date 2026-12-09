@@ -1,0 +1,7 @@
+{
+  "indexes": [
+    {"collectionGroup":"cashMovements","queryScope":"COLLECTION","fields":[{"fieldPath":"from","order":"ASCENDING"},{"fieldPath":"createdAt","order":"DESCENDING"},{"fieldPath":"__name__","order":"DESCENDING"}]},
+    {"collectionGroup":"cashMovements","queryScope":"COLLECTION","fields":[{"fieldPath":"to","order":"ASCENDING"},{"fieldPath":"createdAt","order":"DESCENDING"},{"fieldPath":"__name__","order":"DESCENDING"}]},
+    {"collectionGroup":"cashMovements","queryScope":"COLLECTION","fields":[{"fieldPath":"account","order":"ASCENDING"},{"fieldPath":"createdAt","order":"DESCENDING"},{"fieldPath":"__name__","order":"DESCENDING"}]}
+  ]
+}

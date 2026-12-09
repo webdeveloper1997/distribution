@@ -1,0 +1,53 @@
+import {splitRecoveryPair} from '../recovery-split';
+import {formatUnitPrice} from '../price-input';
+import {ledger,addDays,today,type Entry,type Retailer} from '../ledger';
+import {accountIds} from '../retailer-merge';
+import {cashAccountName} from '../cash-accounts';
+import {receiptBalance} from '../receipt-image';
+import {visitPair} from '../retailer-visit';
+import {validBusinessDate} from '../expenses';
+import {saleTotal} from '../sale-discount';
+import {amount,columns,type PrintDocument,type PrintLine} from './formatter';
+import type {PrinterConfig} from './config';
+function header(config:PrinterConfig,title:string):PrintLine[]{return [{text:config.company,align:'center',bold:true},...(config.phone?[{text:config.phone,align:'center' as const}]:[]),{text:title,align:'center',bold:true},{text:'-'.repeat(config.columns)}];}
+function footer(config:PrinterConfig):PrintLine[]{return [{text:'-'.repeat(config.columns)},...config.footer?[{text:config.footer,align:'center' as const}]:[]];}
+function addMoney(lines:PrintLine[],label:string,value:number|undefined,config:PrinterConfig,bold=false){if(value===undefined){lines.push({text:label+': not recorded'});return;}for(const text of columns(label,amount(value),config.columns))lines.push({text,bold});}
+function checkEntry(entry:Entry){if(!['sale-return','sale','cash-sale','recovery'].includes(entry.type)||entry.status==='cancelled'||entry.itemsInvalid||!Number.isSafeInteger(entry.amount)||entry.amount<=0||!validBusinessDate(entry.date))throw Error('This transaction cannot be printed.');if(entry.discountPaisa!==undefined&&(!Number.isSafeInteger(entry.discountPaisa)||entry.discountPaisa<0))throw Error('Invalid saved discount.');if(entry.items?.length&&saleTotal(entry.items,entry.discountPaisa??0)!==entry.amount)throw Error('Saved product totals do not match this invoice.');if(entry.items?.some(line=>!Number.isSafeInteger(line.amount)||!Number.isSafeInteger(line.quantityPieces)||line.quantityPieces<=0||!Number.isSafeInteger(line.pricePaisa)||line.piecesPerCarton<=0))throw Error('Correct the product details before printing.');}
+function when(entry:Entry){const created=new Date(entry.createdAt),business=Number.isFinite(created.getTime())?created.toLocaleDateString('en-CA',{timeZone:'Asia/Karachi'}):'';const time=business===entry.date?created.toLocaleTimeString('en-GB',{timeZone:'Asia/Karachi',hour:'2-digit',minute:'2-digit',hour12:true}):'';return {date:entry.date.split('-').reverse().join('-'),time};}
+function warnings(text:string){return /[^\x00-\x7f]/u.test(text)?['Some characters are not supported by native text printing and appear as ?. Check the preview. Use the existing receipt image for Urdu or other unsupported text.']:[];}
+export function transactionDocument(entry:Entry,retailer:Retailer,config:PrinterConfig,options:{onlineRecovery?:Entry;recovery?:Entry;copy?:boolean;syncPending?:boolean;testing?:boolean;author?:string}={}):PrintDocument{
+ checkEntry(entry);const recovery=options.recovery,online=options.onlineRecovery;if(online){checkEntry(online);if(!splitRecoveryPair(recovery??entry,[recovery??entry,online]))throw Error('These recovery portions do not belong together.');}if(recovery){checkEntry(recovery);if(!visitPair(entry,[entry,recovery]))throw Error('The sale and recovery do not belong to the same visit.');}
+ const timestamp=when(entry);
+ const title=entry.type==='sale-return'?'SALE RETURN RECEIPT':recovery?'SALE + RECOVERY':entry.type==='recovery'?'PAYMENT RECEIPT':entry.type==='cash-sale'?'CASH SALE INVOICE':'CREDIT SALE INVOICE',lines=header(config,title);
+ if(options.testing)lines.push({text:'TEST - NO REAL TRANSACTION',bold:true});if(options.copy)lines.push({text:'COPY / REPRINT',align:'center',bold:true});if(options.syncPending)lines.push({text:'AWAITING SYNC - LOCAL COPY',bold:true});
+ lines.push({text:(entry.type==='recovery'?'Receipt: ':'Invoice: ')+(entry.number??'Earlier transaction')},{text:'Date: '+timestamp.date+(timestamp.time?'  '+timestamp.time:'')},{text:(retailer.accountType==='customer'?'Customer: ':'Retailer: ')+retailer.name},{text:'By: '+(entry.createdName||options.author||'Recorder not recorded')},{text:'-'.repeat(config.columns)});
+ if(entry.items?.length){for(const text of columns('ITEM / QTY x RATE','AMOUNT (Rs)',config.columns))lines.push({text,bold:true});lines.push({text:'-'.repeat(config.columns)});}
+ for(const [index,line] of (entry.items??[]).entries()){
+  const name=line.name.trim(),brand=line.brandName?.trim()??'',alreadyBranded=!!brand&&name.toLowerCase().startsWith(brand.toLowerCase())&&(name.length===brand.length||/[\s(\-]/.test(name[brand.length]));
+  lines.push({text:`${index+1}. `+(alreadyBranded?name:[brand,name].filter(Boolean).join(' ')),bold:true});
+  const wholeCartons=line.priceBasis==='carton'&&line.quantityPieces%line.piecesPerCarton===0,quantity=wholeCartons?line.quantityPieces/line.piecesPerCarton:line.quantityPieces,unit=wholeCartons?'ctn':'pc';
+  // Exact saved carton rates remain explicit for mixed/loose carton quantities.
+  if(line.priceBasis==='carton'&&!wholeCartons){lines.push({text:'Qty: '+quantity+' pc'});for(const text of columns('Rate/ctn '+formatUnitPrice(line),amount(line.amount).slice(3),config.columns))lines.push({text});}
+  else for(const text of columns(quantity+' '+unit+' x '+formatUnitPrice(line),amount(line.amount).slice(3),config.columns))lines.push({text});
+  lines.push({text:''});
+ }
+ if(entry.type!=='recovery')lines.push({text:'-'.repeat(config.columns)});
+
+ if(!entry.items?.length&&entry.type!=='recovery')lines.push({text:entry.returnInfo?`${entry.returnInfo.productName} - ${entry.returnInfo.quantityPieces} pieces`:entry.goodsDelivered||'Earlier sale - product details not recorded'});
+ const before=recovery?(recovery.customerBalanceBefore??recovery.balanceBefore):(entry.customerBalanceBefore??entry.balanceBefore);
+ const fallback=entry.customerBalanceAfter??entry.balanceAfter,hasCustomerSnapshot=entry.customerBalanceBefore!==undefined||recovery?.customerBalanceBefore!==undefined,after=hasCustomerSnapshot?receiptBalance(entry,0,recovery,online):fallback;
+ if(entry.type!=='recovery'){if(entry.discountPaisa){addMoney(lines,'Subtotal',entry.amount+entry.discountPaisa,config);addMoney(lines,'Discount',entry.discountPaisa,config);}addMoney(lines,entry.type==='sale-return'?'RETURN VALUE':'BILL TOTAL',entry.amount,config,true);if(entry.type==='cash-sale'){addMoney(lines,'Cash sale paid',entry.amount,config);lines.push({text:'Method: '+cashAccountName(entry.paymentAccount)});}}
+ if(entry.returnInfo)lines.push({text:entry.returnInfo.settlement==='credit'?'Account credit':(entry.status==='approved'?'Refund paid: ':'Refund requested: ')+cashAccountName(entry.returnInfo.refundAccount)});
+ lines.push({text:''},{text:'ACCOUNT SUMMARY',bold:true});
+ addMoney(lines,'Previous balance',before,config);
+ if(entry.type==='sale')addMoney(lines,'Credit sale',entry.amount,config);
+ if(entry.type==='recovery'||recovery){const payment=recovery??entry;addMoney(lines,recovery?'Recovery received':'Payment received',payment.amount+(online?.amount??0),config);if(online){addMoney(lines,'Cash',payment.amount,config);addMoney(lines,cashAccountName(online.paymentAccount),online.amount,config);lines.push({text:'Receipt: '+(online.number??'Online recovery')});}else lines.push({text:'Payment: '+cashAccountName(payment.paymentAccount)});if(recovery)lines.push({text:'Receipt: '+(recovery.number??'Earlier receipt')});}
+ lines.push({text:'='.repeat(config.columns)});addMoney(lines,'BALANCE DUE',after,config,true);lines.push({text:'='.repeat(config.columns)},...footer(config).slice(1));const notes=warnings(lines.map(l=>l.text).join('\n'));if(before===undefined||after===undefined)notes.push('Historical balance snapshots are missing. Unavailable balances are omitted; today\'s balance is never substituted.');return {title,lines,warnings:notes};
+}
+export function statementDocument(retailer:Retailer,entries:Entry[],directory:ReadonlyMap<string,Retailer>,from:string,to:string,details:boolean,config:PrinterConfig,testing=false,syncPending=false):PrintDocument{
+ if(!validBusinessDate(from)||!validBusinessDate(to)||from>to||from<retailer.asOf)throw Error('Choose a valid range on or after the account opening date.');const ids=accountIds(retailer,directory),all=entries.filter(e=>ids.has(e.retailerId)&&e.status!=='cancelled'),rows=all.filter(e=>e.date>=from&&e.date<=to&&['sale-return','sale','cash-sale','recovery','adjustment'].includes(e.type)).sort((a,b)=>a.date.localeCompare(b.date)||a.createdAt.localeCompare(b.createdAt)||a.id.localeCompare(b.id));if(details&&rows.length>60)throw Error('This range has more than 60 entries. Choose a shorter range, or print totals only.');
+ const lines=header(config,'RETAILER STATEMENT');if(syncPending)lines.push({text:'AWAITING SYNC - LOCAL COPY',bold:true});if(testing)lines.push({text:'TEST - NO REAL TRANSACTION',bold:true});lines.push({text:'Retailer: '+retailer.name},{text:'Statement: '+today()},{text:from+' to '+to});const opening=ledger(retailer,all,addDays(from,-1),directory).balance,closing=ledger(retailer,all,to,directory).balance;addMoney(lines,'Opening balance',opening,config);for(const[type,label]of [['sale','Credit purchases'],['cash-sale','Cash purchases'],['recovery','Payments'],['adjustment','Adjustments'],['sale-return','Returns']] as const)addMoney(lines,label,rows.filter(e=>e.type===type).reduce((n,e)=>n+e.amount,0),config);
+ if(details){lines.push({text:'-'.repeat(config.columns)});for(const e of rows){lines.push({text:e.date+' '+(e.number??'Earlier entry')},{text:({'sale-return':'Sale return',sale:'Credit sale','cash-sale':'Cash sale',recovery:'Recovery',adjustment:'Adjustment'} as Record<string,string>)[e.type]});addMoney(lines,'Amount',e.amount,config);}}
+ lines.push({text:'='.repeat(config.columns)});addMoney(lines,'CLOSING BALANCE',closing,config,true);lines.push(...footer(config));return {title:'RETAILER STATEMENT',lines,warnings:warnings(lines.map(l=>l.text).join('\n'))};
+}
+export function testDocument(config:PrinterConfig):PrintDocument{return {title:'TEST PRINT',warnings:[],lines:[...header(config,'TEST PRINT'),{text:'Printer: 58mm Thermal'},{text:'Connection: RawBT'},{text:'Width: 384 dots'},{text:'Characters per line: '+config.columns},{text:'Text: '+(config.textScale===2?'Large and clear':'Standard')},{text:Array.from({length:config.columns},(_,i)=>String((i+1)%10)).join('')},{text:'Bold sample',bold:true},{text:'LARGE',large:true,align:'center'},{text:'Normal text'},...columns('Sample amount','Rs 1,234.56',config.columns).map(text=>({text})),{text:'If this receipt is visible, the print request reached the printer.'},...footer(config)]};}

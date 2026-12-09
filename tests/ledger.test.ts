@@ -1,0 +1,16 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';import {ledger,parseAmount, type Retailer,type Entry} from '../lib/ledger';
+const r:Retailer={id:'r1',name:'Test',area:'',phone:'',location:'',asOf:'2026-10-20',opening:[10000,20000,30000,40000]};
+const entry=(type:Entry['type'],amount:number,date='2026-10-20'):Entry=>({id:crypto.randomUUID(),retailerId:r.id,type,amount,date,createdAt:date,note:'',dueDate:''});
+test('recoveries settle oldest debt first',()=>assert.deepEqual(ledger(r,[entry('recovery',45000)],r.asOf).buckets,[10000,20000,25000,0]));
+test('new sale is current and increases balance',()=>{const l=ledger(r,[entry('sale',5000)],r.asOf);assert.equal(l.balance,105000);assert.equal(l.buckets[0],15000);});
+test('credit is retained and offsets later sales',()=>assert.equal(ledger(r,[entry('recovery',110000),entry('sale',5000,'2026-10-21')],'2026-10-21').balance,-5000));
+test('aging moves forward conservatively from snapshot',()=>assert.deepEqual(ledger(r,[],'2026-11-19').buckets,[0,10000,20000,70000]));
+test('notes and promises never change balance',()=>assert.equal(ledger(r,[entry('promise',5000),entry('note',0)],r.asOf).balance,100000));
+test('future transactions excluded',()=>assert.equal(ledger(r,[entry('sale',100,'2026-10-21')],r.asOf).balance,100000));
+test('decimal input stays in integer paisa',()=>{assert.equal(parseAmount('120.25'),12025);for(const bad of ['0','-5','1e3','12.345','NaN',''])assert.throws(()=>parseAmount(bad));});
+test('negative opening buckets settle positive debt without phantom aging',()=>{const l=ledger({...r,opening:[0,-488000,0,488000]},[],r.asOf);assert.equal(l.balance,0);assert.deepEqual(l.buckets,[0,0,0,0]);});
+test('opening credit offsets debt in other buckets',()=>{const l=ledger({...r,opening:[0,3280000,0,-240000]},[],r.asOf);assert.equal(l.balance,3040000);assert.deepEqual(l.buckets,[0,3040000,0,0]);});
+test('opening net credit is preserved',()=>assert.equal(ledger({...r,opening:[0,-5000,0,1000]},[],r.asOf).balance,-4000));
+test('positive adjustment increases debt from its own date',()=>{const e={...entry('adjustment',5000),note:'Balance reconciliation'};const l=ledger(r,[e],r.asOf);assert.equal(l.balance,105000);assert.deepEqual(l.buckets,[15000,20000,30000,40000]);});
+test('negative adjustment reduces oldest debt and can create advance credit',()=>{const e={...entry('adjustment',-45000),note:'Reconciled balance'};assert.deepEqual(ledger(r,[e],r.asOf).buckets,[10000,20000,25000,0]);const credit=ledger(r,[{...e,amount:-110000},entry('sale',5000,'2026-10-21')],'2026-10-21');assert.equal(credit.balance,-5000);assert.equal(credit.credit,5000);});
+test('adjustment debits consume existing advance credit and honor transaction dates',()=>{const e={...entry('adjustment',5000,'2026-10-21'),note:'Reconciliation'};assert.equal(ledger(r,[e],r.asOf).balance,100000);assert.equal(ledger(r,[entry('recovery',110000),e],'2026-10-21').balance,-5000);});
