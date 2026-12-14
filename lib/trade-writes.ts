@@ -1,3 +1,4 @@
+import {officeAfter} from './stock-locations';
 import {returnEffect} from './sale-return';
 import {isCustomer} from './customers';
 import {saleTotal} from './sale-discount';
@@ -18,9 +19,9 @@ import {today,type Entry} from './ledger';
 export type BalanceContext={before:number;checks:{id:string;version:string}[]};
 export async function checkBalance(tx:Transaction,db:Firestore,context:BalanceContext){const snapshots=await Promise.all(context.checks.map(check=>tx.get(doc(db,'retailers',check.id))));for(const [index,check] of context.checks.entries()){const snapshot=snapshots[index];if(!snapshot.exists()||ledgerVersion(snapshot.data().ledgerUpdatedAt)!==check.version)throw Error('The retailer ledger changed. Wait for sync and reopen this form.');}}
 export function balanceEffect(entry:Entry){return entry.status==='pending'||entry.status==='cancelled'?0:entry.type==='sale'?entry.amount:entry.type==='recovery'?-entry.amount:entry.type==='adjustment'?entry.amount:returnEffect(entry);}
-export function stockOperation(tx:Transaction,db:Firestore,uid:string,id:string,kind:string,products:Map<string,InventoryProduct>,books:Map<string,FifoBook>,extra:Record<string,unknown>={}){
+export function stockOperation(tx:Transaction,db:Firestore,uid:string,id:string,kind:string,products:Map<string,InventoryProduct>,books:Map<string,FifoBook>,extra:Record<string,unknown>={},officeDeltas:ReadonlyMap<string,number>=new Map()){
  const states:Record<string,unknown>={};
- for(const [productId,book] of books){const {id:_,...before}=products.get(productId)!,after={...before,fifo:book,quantityPieces:stockPieces(book),costPaisa:averageCost(book),costBasis:'piece' as const,inventoryVerified:false,version:before.version+1,lastMovementId:id,operationTradeId:id,updatedAt:serverTimestamp(),updatedBy:uid};states[productId]={before,after};tx.set(doc(db,'inventoryProducts',productId),after);const {id:_viewId,...view}=inventoryView({id:productId,...after});tx.set(doc(db,'inventoryViews',productId),view);}
+ for(const [productId,book] of books){const {id:_,...before}=products.get(productId)!,after={...before,...(before.officePieces!==undefined||officeDeltas.has(productId)?{officePieces:officeAfter(before,stockPieces(book),officeDeltas.get(productId)??0)}:{}),fifo:book,quantityPieces:stockPieces(book),costPaisa:averageCost(book),costBasis:'piece' as const,inventoryVerified:false,version:before.version+1,lastMovementId:id,operationTradeId:id,updatedAt:serverTimestamp(),updatedBy:uid};states[productId]={before,after};tx.set(doc(db,'inventoryProducts',productId),after);const {id:_viewId,...view}=inventoryView({id:productId,...after});tx.set(doc(db,'inventoryViews',productId),view);}
  tx.set(doc(db,'inventoryOperations',id),{kind,products:states,productIds:[...books.keys()],...extra,createdBy:uid,createdAt:serverTimestamp()});
 }
 export async function saveStockSale(db:Firestore,uid:string,input:Entry,expected:Entry|null,context:BalanceContext,recovery?:Entry,onlineRecovery?:Entry){
@@ -66,6 +67,9 @@ export async function allocateSale(tx:Transaction,db:Firestore,uid:string,next:E
  for(const [index,id] of ids.entries()){const snapshot=snapshots[index];if(!snapshot.exists())throw Error('A selected product is unavailable.');const product={...snapshot.data(),id} as InventoryProduct;products.set(id,product);books.set(id,restoreFifo(productBook(product),allocations.filter(a=>a.productId===id)));}
  const result:FifoAllocation[]=[];let cost=0;
  for(const line of next.items??[]){const product=products.get(line.productId)!;if(product.piecesPerCarton!==line.piecesPerCarton||product.name!==line.name)throw Error('Product packaging or name changed. Reopen the invoice and check its items.');const consumed=consumeFifo(books.get(line.productId)!,line.quantityPieces,line.productId);books.set(line.productId,consumed.book);result.push(...consumed.allocations);cost+=consumed.costPaisa;if(!Number.isSafeInteger(cost))throw Error('Invoice FIFO cost exceeds the supported money range.');}
- stockOperation(tx,db,uid,operationId,before?.status==='approved'?'sale-correction':'sale',products,books,{date:next.date,entryId:next.id,revenuePaisa:next.amount,costPaisa:cost,allocations:result});
+ const officeDeltas=new Map<string,number>();
+ for(const line of before?.status==='approved'?before.items??[]:[])if(line.stockLocation==='office')officeDeltas.set(line.productId,(officeDeltas.get(line.productId)??0)+line.quantityPieces);
+ for(const line of next.items??[])if(line.stockLocation==='office')officeDeltas.set(line.productId,(officeDeltas.get(line.productId)??0)-line.quantityPieces);
+ stockOperation(tx,db,uid,operationId,before?.status==='approved'?'sale-correction':'sale',products,books,{date:next.date,entryId:next.id,revenuePaisa:next.amount,costPaisa:cost,allocations:result},officeDeltas);
  tx.set(doc(db,'saleCosts',next.id),{date:next.date,type:next.type,retailerId:next.retailerId,number:next.number??'',createdAt:oldCost?.createdAt??serverTimestamp(),entryId:next.id,revenuePaisa:next.amount,costPaisa:cost,grossProfitPaisa:next.amount-cost,allocations:result,operationId,updatedBy:uid,updatedAt:serverTimestamp(),revisions:[...(oldCost?.revisions??[]),...(oldCost?[{operationId:oldCost.operationId,revenuePaisa:oldCost.revenuePaisa,costPaisa:oldCost.costPaisa,allocations:oldCost.allocations}]:[])]});
 }

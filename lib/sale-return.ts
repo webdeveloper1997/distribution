@@ -1,11 +1,13 @@
+import {stockLocation} from './stock-locations';
 import type {Entry} from './ledger';
 import type {InventoryFields} from './inventory';
 import {cashAccountId,type CashAccountId} from './cash-accounts';
 import {consumeFifo,fifoBook,type FifoAllocation} from './stock-trade';
-export type ReturnInfo={newProduct?:Pick<InventoryFields,'categoryId'|'kind'|'volumeMl'|'piecesPerCarton'>;productId:string;productName:string;brandId:string;quantityPieces:number;sourceSaleId:string;settlement:'credit'|'refund';refundAccount:CashAccountId|'';condition:'resellable'|'damaged'};
+export type ReturnInfo={stockLocation?:import('./stock-locations').StockLocation;newProduct?:Pick<InventoryFields,'categoryId'|'kind'|'volumeMl'|'piecesPerCarton'>;productId:string;productName:string;brandId:string;quantityPieces:number;sourceSaleId:string;settlement:'credit'|'refund';refundAccount:CashAccountId|'';condition:'resellable'|'damaged'};
 export type ReturnDetails={stockCostPaisa:number|null;newProduct:InventoryFields|null};
 export type ReturnUsage={pieces:number;creditPaisa:number;allocations:FifoAllocation[]};
 export function validateReturn(info:ReturnInfo,amount:number){
+ stockLocation(info.stockLocation);
  if(!info||!info.productId||info.productId.includes('/')||!info.productName.trim()||info.productName.length>200||!info.brandId||info.brandId.includes('/')||info.sourceSaleId.includes('/'))throw Error('Select a return product.');
  if(!Number.isSafeInteger(info.quantityPieces)||info.quantityPieces<1||info.quantityPieces>1000000)throw Error('Enter whole pieces between 1 and 1,000,000.');
  if(!Number.isSafeInteger(amount)||amount<1||amount>10000000000)throw Error('Enter a valid return credit amount.');

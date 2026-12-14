@@ -37,7 +37,16 @@ export const getDocsFromServer=(ref:Ref)=>get(ref);
 export const getDocFromCache=(ref:Ref)=>get(ref,true);
 export const getDocsFromCache=(ref:Ref)=>get(ref,true);
 export const waitForPendingWrites=async()=>{};
-export function onSnapshot(ref:Ref,options:any,next?:any,_error?:any){const fn=typeof options==='function'?options:next;const listener={ref,fn};listeners.add(listener);state.subscriptions.push(ref);queueMicrotask(()=>{if(listeners.has(listener))fn(result(ref));});return()=>{listeners.delete(listener);};}
+export function onSnapshot(ref:Ref,options:any,next?:any,_error?:any){const fn=typeof options==='function'?options:next;const listener={ref,fn};listeners.add(listener);state.subscriptions.push(ref);queueMicrotask(()=>{
+  if(!listeners.has(listener))return;
+  if(env.__qaFailSubscription===ref.name){
+   delete env.__qaFailSubscription;listeners.delete(listener);
+   const onError=typeof options==='function'?next:_error;
+   onError?.(Object.assign(Error('Simulated listener failure'),{code:'unavailable'}));
+   return;
+  }
+  fn(result(ref));
+ });return()=>{listeners.delete(listener);};}
 function emit(name:string){if(env.localStorage&&env.__qaStore)env.localStorage.setItem('qa-ledger',JSON.stringify(env.__qaStore));for(const {ref,fn} of listeners)if(ref.name===name)fn(result(ref));}
 export const deleteField=()=>({__deleteField:true});
 export const increment=(amount:number)=>({__increment:amount});

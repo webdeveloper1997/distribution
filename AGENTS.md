@@ -21,7 +21,7 @@ Statically exported Next.js app backed by Firestore.
 - `npm run test:auth`: verify permissions and offline writes against local emulators.
 - `npm run build`: export the production app to `out/` and generate its service worker.
 - `node scripts/preview-test.mjs`: build a browser preview under `/tmp/recovery-qa` using fake Firestore data.
-- `npm run deploy`: build and publish Hosting plus Firestore rules to `credit-recovery-88d3b`; requires an authenticated Firebase CLI.
+- Push work to `dev`, then merge and push `main`. GitHub Actions checks the code and deploys Hosting and Firestore rules from `main`.
 
 ## Coding Style & Naming Conventions
 

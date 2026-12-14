@@ -8,7 +8,7 @@ const require=createRequire(import.meta.url);
 const mode=process.argv[2]||'dev';
 const rules=compactRules(await readFile(new URL('../firestore.rules',import.meta.url),'utf8')).source;
 await writeFile(new URL('../firestore.deploy.rules',import.meta.url),rules);
-if(!['dev','preview','emulators','test','test-cash','test-inventory','test-trade','test-workspace','test-numbers','test-settlement','test-financing'].includes(mode))throw Error('Use dev, preview, emulators, or test.');
+if(!['dev','preview','emulators','test','test-cash','test-inventory','test-trade','test-workspace','test-numbers','test-settlement','test-financing','test-staff-transfers'].includes(mode))throw Error('Use dev, preview, emulators, or test.');
 const environment={...process.env,NEXT_PUBLIC_USE_FIREBASE_EMULATORS:'true',FIREBASE_EMULATORS_PATH:process.cwd()+'/.tools/firebase-emulators'};
 const javaHome=process.env.RECOVERY_JAVA_HOME||(existsSync('/tmp/recovery-java/bin/java')?'/tmp/recovery-java':null);
 if(javaHome)environment.PATH=javaHome+'/bin:'+environment.PATH;
@@ -30,7 +30,8 @@ try{
  const compiled=await updated.json();if(!updated.ok||(compiled.issues??[]).some(issue=>issue.severity==='ERROR'))throw Error('Local rules failed to load: '+JSON.stringify(compiled));
  await seedLocalAccounts();
  console.log('\nLocal accounts: admin@example.test / salesman@example.test / hassan@example.test / tariq@example.test\nPassword for all: LocalTest123!\nDemo data only; production is unchanged.\n');
- if(mode==='dev')await completion(run(require.resolve('next/dist/bin/next'),['dev','--hostname','127.0.0.1','--port',process.env.RECOVERY_LOCAL_PORT||'3000']));
+ if(mode==='test-staff-transfers')await completion(run('--import',['tsx',new URL('../tests/staff-transfers-emulator.test.ts',import.meta.url).pathname]));
+ else if(mode==='dev')await completion(run(require.resolve('next/dist/bin/next'),['dev','--hostname','127.0.0.1','--port',process.env.RECOVERY_LOCAL_PORT||'3000']));
  else if(mode==='preview'){await completion(run(require.resolve('next/dist/bin/next'),['build']));await completion(run(new URL('./service-worker.mjs',import.meta.url).pathname));await completion(run(new URL('./serve-local.mjs',import.meta.url).pathname));}
  else if(mode==='test-financing')await completion(run('--import',['tsx',new URL('../tests/financing-emulator.test.ts',import.meta.url).pathname]));
  else if(mode==='test-settlement')await completion(run('--import',['tsx',new URL('../tests/settlement-emulator.test.ts',import.meta.url).pathname]));
@@ -39,6 +40,6 @@ try{
  else if(mode==='test-trade')await completion(run('--import',['tsx',new URL('../tests/trade-emulator.test.ts',import.meta.url).pathname]));
  else if(mode==='test-inventory')await completion(run('--import',['tsx',new URL('../tests/inventory-emulator.test.ts',import.meta.url).pathname]));
  else if(mode==='test-cash')await completion(run('--import',['tsx',new URL('../tests/cash-emulator.test.ts',import.meta.url).pathname]));
- else if(mode==='test'){await completion(run(new URL('../tests/auth-emulator.test.mjs',import.meta.url).pathname));await completion(run('--import',['tsx',new URL('../tests/merge-emulator.test.ts',import.meta.url).pathname]));await completion(run('--import',['tsx',new URL('../tests/cash-emulator.test.ts',import.meta.url).pathname]));await completion(run('--import',['tsx',new URL('../tests/inventory-emulator.test.ts',import.meta.url).pathname]));await completion(run('--import',['tsx',new URL('../tests/trade-emulator.test.ts',import.meta.url).pathname]));await completion(run('--import',['tsx',new URL('../tests/test-workspace-emulator.test.ts',import.meta.url).pathname]));await completion(run('--import',['tsx',new URL('../tests/document-number-emulator.test.ts',import.meta.url).pathname]));await completion(run('--import',['tsx',new URL('../tests/settlement-emulator.test.ts',import.meta.url).pathname]));await completion(run('--import',['tsx',new URL('../tests/financing-emulator.test.ts',import.meta.url).pathname]));}
+ else if(mode==='test'){await completion(run('--import',['tsx',new URL('../tests/staff-transfers-emulator.test.ts',import.meta.url).pathname]));await completion(run(new URL('../tests/auth-emulator.test.mjs',import.meta.url).pathname));await completion(run('--import',['tsx',new URL('../tests/merge-emulator.test.ts',import.meta.url).pathname]));await completion(run('--import',['tsx',new URL('../tests/cash-emulator.test.ts',import.meta.url).pathname]));await completion(run('--import',['tsx',new URL('../tests/inventory-emulator.test.ts',import.meta.url).pathname]));await completion(run('--import',['tsx',new URL('../tests/trade-emulator.test.ts',import.meta.url).pathname]));await completion(run('--import',['tsx',new URL('../tests/test-workspace-emulator.test.ts',import.meta.url).pathname]));await completion(run('--import',['tsx',new URL('../tests/document-number-emulator.test.ts',import.meta.url).pathname]));await completion(run('--import',['tsx',new URL('../tests/settlement-emulator.test.ts',import.meta.url).pathname]));await completion(run('--import',['tsx',new URL('../tests/financing-emulator.test.ts',import.meta.url).pathname]));}
  else if(children.size)await new Promise(resolve=>{process.once('SIGINT',resolve);process.once('SIGTERM',resolve);});
 }finally{stop();}

@@ -1,0 +1,108 @@
+name: Firebase CI/CD
+
+on:
+  push:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Check and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Configure the Firebase web client
+        env:
+          FIREBASE_WEB_CONFIG: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.FIREBASE_WEB_CONFIG || '' }}
+          PRODUCTION_PUSH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        run: |
+          if [ "$PRODUCTION_PUSH" = true ]; then
+            node --input-type=module -e '
+              import { writeFileSync } from "node:fs";
+              const config = JSON.parse(process.env.FIREBASE_WEB_CONFIG || "null");
+              if (config?.projectId !== "credit-recovery-88d3b" || !config.apiKey || !config.appId) {
+                throw new Error("Configure FIREBASE_WEB_CONFIG for the production Firebase project.");
+              }
+              writeFileSync("lib/firebase-config.json", JSON.stringify(config));
+            '
+          else
+            cp lib/firebase-config.example.json lib/firebase-config.json
+          fi
+      - run: npm ci
+      - run: npm test
+      - run: npm run typecheck
+      - run: npm run build
+        env:
+          NEXT_PUBLIC_USE_FIREBASE_EMULATORS: 'false'
+      - name: Save the verified production build
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: firebase-production
+          path: |
+            out
+            firestore.deploy.rules
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 3
+
+  deploy:
+    name: Release Firebase Hosting and Firestore rules
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    concurrency:
+      group: firebase-credit-recovery-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: firebase-production
+      - name: Authenticate to Firebase
+        id: google-auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ vars.FIREBASE_WIF_PROVIDER }}
+          service_account: ${{ vars.FIREBASE_DEPLOY_SERVICE_ACCOUNT }}
+          project_id: credit-recovery-88d3b
+          token_format: access_token
+      - name: Publish and verify Firestore rules
+        env:
+          FIREBASE_DEPLOY_ACCESS_TOKEN: ${{ steps.google-auth.outputs.access_token }}
+        run: node scripts/publish-firestore-rules.mjs
+      - name: Deploy the verified Hosting build
+        run: npx --no-install firebase deploy --only hosting --project credit-recovery-88d3b --non-interactive --message "$GITHUB_SHA"
+      - name: Verify Firebase Hosting serves the released build
+        run: |
+          for attempt in 1 2 3 4 5 6; do
+            if curl --fail --silent --show-error --max-time 15 "https://credit-recovery-88d3b.web.app/?build=$GITHUB_SHA" -o "$RUNNER_TEMP/released.html" &&
+               cmp -s out/index.html "$RUNNER_TEMP/released.html"; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Firebase Hosting did not return this build." >&2
+          exit 1

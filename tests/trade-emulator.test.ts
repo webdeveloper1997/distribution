@@ -10,7 +10,7 @@ import {saveStockSale,type BalanceContext} from '../lib/trade-writes';
 import {saveVendor,vendorTransaction} from '../lib/vendor-writes';
 import {makeTradeLine,documentNumber} from '../lib/stock-trade';
 import {reviewEntry} from '../lib/review-entry';
-import {setInventoryFrequentlyUsed} from '../lib/inventory-writes';
+import {setInventoryFrequentlyUsed,setOfficeStock} from '../lib/inventory-writes';
 import {visitRecoveryId} from '../lib/retailer-visit';
 import {createPendingVisit} from '../lib/visit-writes';
 import {appendReceiptAccounts} from '../lib/cash-account-writes';
@@ -166,4 +166,43 @@ import {savePrintEvent} from '../lib/print-activity-writes';
 import {makePrintEvent} from '../lib/printing/print-activity';
 test('one combined print audit retains sale, cash recovery and online recovery references',async()=>{
  const c=await fixture(),profile=await read(c.db,'users/'+c.uid),event=makePrintEvent({...profile,uid:c.uid},{kind:'transaction',retailerId:c.retailerId,entryIds:['invoice','cash-recovery','online-recovery'],references:['INV-001000','REC-001000','REC-001001']},{sessionId:randomUUID(),customerEventId:'',action:'customer_requested',method:'rawbt',reason:'print',local:false});paths.add('/printEvents/'+event.id);await savePrintEvent(c.db,c.uid,event);assert.equal((await read(c.db,'printEvents/'+event.id)).entryIds.length,3);
+});
+
+
+test('Office sales, corrections and purchases update only their location and block Warehouse shortages',async()=>{
+ const c=await fixture(),p=c.products[0];
+ const moved=await setOfficeStock(c.db,c.uid,p.id,1,6);paths.add('/inventoryMovements/'+moved.lastMovementId);
+ const officeSale=sale(c,3);officeSale.items=officeSale.items!.map(l=>makeTradeLine({...l,stockLocation:'office'}));
+ await saveStockSale(c.db,c.uid,officeSale,null,await context(c));
+ const sold=await read(c.db,'inventoryProducts/'+p.id);assert.equal(sold.quantityPieces,7);assert.equal(sold.officePieces,3);
+ const saved={...await read(c.db,'entries/'+officeSale.id),id:officeSale.id} as Entry;
+ const changed={...saved,amount:4000,items:saved.items!.map(l=>makeTradeLine({...l,quantityPieces:2,stockLocation:'warehouse'}))};
+ await saveStockSale(c.db,c.uid,changed,saved,await context(c));
+ const corrected=await read(c.db,'inventoryProducts/'+p.id);assert.equal(corrected.quantityPieces,8);assert.equal(corrected.officePieces,6);
+ const tooMany=sale(c,3);
+ await assert.rejects(saveStockSale(c.db,c.uid,tooMany,null,await context(c)),/selected location/);
+ assert.equal((await read(c.db,'inventoryProducts/'+p.id)).quantityPieces,8);
+ const vendorId=prefix+randomUUID();paths.add('/vendors/'+vendorId);await saveVendor(c.db,c.uid,vendorId,{name:'Office supplier',contacts:[]},0);
+ const purchaseId=prefix+randomUUID();paths.add('/vendorEntries/'+purchaseId);
+ await vendorTransaction(c.db,c.uid,{id:purchaseId,vendorId,kind:'purchase',date:today(),items:[makeTradeLine({...officeSale.items![0],quantityPieces:5,pricePaisa:1000})],payment:'credit',account:'cash',amount:0,note:''});
+ const bought=await read(c.db,'inventoryProducts/'+p.id);assert.equal(bought.quantityPieces,13);assert.equal(bought.officePieces,11);
+ assert.equal((await read(c.db,'inventoryViews/'+p.id)).officePieces,11);
+});
+
+test('pending Office sales reserve their location and approvals and returns preserve the Warehouse balance',async()=>{
+ const c=await fixture(),staff=await client('salesman'),p=c.products[0];
+ const moved=await setOfficeStock(c.db,c.uid,p.id,1,4);paths.add('/inventoryMovements/'+moved.lastMovementId);
+ const entry={...sale(c,2),createdBy:staff.uid,createdRole:'salesman' as const,createdName:'Tajammul',status:'pending' as const};
+ entry.items=entry.items!.map(l=>makeTradeLine({...l,stockLocation:'office'}));
+ await saveStockSale(staff.db,staff.uid,entry,null,await context(c));
+ assert.equal((await read(c.db,'inventoryProducts/'+p.id)).officePieces,4);
+ await reviewEntry(c.db,c.uid,{...await read(c.db,'entries/'+entry.id),id:entry.id},'approved',await context(c));
+ assert.equal((await read(c.db,'inventoryProducts/'+p.id)).officePieces,2);
+ const original={...await read(c.db,'entries/'+entry.id),id:entry.id} as Entry;
+ const returned=await returnEntry(c,staff,original);returned.entry.returnInfo!.stockLocation='office';
+ await submitReturn(staff.db,staff.uid,returned.entry,returned.details);
+ assert.equal((await read(c.db,'inventoryProducts/'+p.id)).officePieces,2);
+ await reviewReturn(c.db,c.uid,returned.entry,'approved',await context(c));
+ const after=await read(c.db,'inventoryProducts/'+p.id);assert.equal(after.officePieces,3);assert.equal(after.quantityPieces,9);
+ assert.equal(after.quantityPieces-after.officePieces,6);
 });

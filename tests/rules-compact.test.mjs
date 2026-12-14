@@ -9,3 +9,14 @@ test('deployment aliases preserve comments, strings, fields and wildcard namespa
 test('real production and isolated-workspace rules pass exact inverse-renaming verification',async()=>{
  const source=await readFile(new URL('../firestore.rules',import.meta.url),'utf8'),result=compactRules(source);assert.ok(result.functions>100);assert.ok(result.source.length<source.length);assert.equal((result.source.match(/allow /g)??[]).length,(source.match(/allow /g)??[]).length);assert.ok(result.source.includes('/databases/$(database)/documents/testWorkspaces/$(owner)/runs/$(run)/'));
 });
+test('request context helpers preserve document paths and field names',()=>{
+ const text=`match /databases/{database}/documents {
+  // request.resource.data
+  function example(d) { return request.resource.data == resource.data && d.resource.data == 'request.auth.uid' && request.auth.uid == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.owner; }
+ }`;
+ const compact=compactRules(text).source;
+ assert.ok(compact.includes('// request.resource.data'));
+ assert.ok(compact.includes("d.resource.data == 'request.auth.uid'"));
+ assert.ok(compact.includes('/users/$(request.auth.uid)'));
+ assert.ok(compact.includes('N() == O()'));
+});

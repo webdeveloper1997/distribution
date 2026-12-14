@@ -23,7 +23,12 @@ export function preciseLineAmount(unitPrice:string,quantity:number,cartonDivisor
  if(!Number.isSafeInteger(amount)||amount<1||amount>10000000000)throw Error('Line total is outside the supported amount range.');return amount;
 }
 export function unitPriceValue(line:{unitPrice?:string;pricePaisa:number}){return line.unitPrice!==undefined?parseUnitPrice(line.unitPrice).unitPrice:String(line.pricePaisa/100);}
-export function formatUnitPrice(line:{unitPrice?:string;pricePaisa:number}){const [whole,fraction]=unitPriceValue(line).split('.');return whole.replace(/\B(?=(\d{3})+(?!\d))/g,',')+(fraction?'.'+fraction:'');}
+// Round the displayed rate only. Accounting extends the exact saved rate first.
+export function formatUnitPrice(line:{unitPrice?:string;pricePaisa:number},multiply=1,divide=1){
+ const {numerator,scale}=decimalRate(unitPriceValue(line));
+ const paisa=roundedRatio(numerator*100n*BigInt(multiply),scale*BigInt(divide));
+ return (paisa/100n).toLocaleString('en-PK')+'.'+String(paisa%100n).padStart(2,'0');
+}
 export function convertedUnitPrice(line:{unitPrice?:string;pricePaisa:number},multiply:number,divide:number){
  const {numerator,scale}=decimalRate(unitPriceValue(line)),top=numerator*BigInt(multiply)*1000000000000n,bottom=scale*BigInt(divide),units=roundedRatio(top,bottom),whole=units/1000000000000n,fraction=(units%1000000000000n).toString().padStart(12,'0').replace(/0+$/,'');
  return {text:String(whole).replace(/\B(?=(\d{3})+(?!\d))/g,',')+(fraction?'.'+fraction:''),approximate:top%bottom!==0n};

@@ -32,12 +32,59 @@ try{
    await until("!document.querySelector('.approval-progress')");
   }
   await evaluate("globalThis.__qaTransactionDelay=0");
-  await fit('Online');await clickReal('Next');await until("document.querySelector('.dsr-cash-card')");assert.match(await evaluate("document.querySelector('.dsr-cash-card').textContent"),/Rs 1,450/);await clickReal('Record actual cash received');await until("document.querySelector('[aria-label=\"Actual cash received\"]')");await fill('[aria-label="Actual cash received"]','1450');await evaluate("document.querySelector('[aria-label=\"Cash handover note\"]').focus()");for(const ch of 'Received in full'){await send('Input.insertText',{text:ch});assert.equal(await evaluate("document.activeElement===document.querySelector('[aria-label=\"Cash handover note\"]')"),true);}
-  await clickReal('Record cash received');await until("!document.querySelector('[aria-label=\"Receive staff cash\"]')&&!document.querySelector('.approval-progress')");await fit('Cash');assert.equal(await evaluate("globalThis.__qaStore.cashAccounts.find(a=>a.id==='cash').balance"),25125000);assert.equal(await evaluate("globalThis.__qaStore.expenses.find(e=>e.id==='food-1').status"),'approved');await clickReal('Next');await until("document.querySelector('.dsr-final-title')");await fit('Approve');await clickReal('Approve DSR');await until("document.querySelector('.settlement-confirm')");assert.match(await evaluate("document.querySelector('.settlement-confirm').textContent"),/every remaining pending retailer entry/);await clickReal('Confirm');await until("document.querySelector('.dsr-report-preview img')?.naturalWidth===1200");assert.equal(await evaluate("globalThis.__qaStore.entries.every(e=>e.status==='approved')"),true);assert.equal(await evaluate("globalThis.__qaStore.inventoryProducts.find(p=>p.id==='product-0').quantityPieces"),119);assert.equal(await evaluate("globalThis.__qaStore.inventoryProducts.find(p=>p.id==='product-1').quantityPieces"),120);
+  await fit('Payments');assert.match(await evaluate("document.querySelector('.dsr-cash-card').textContent"),/Rs 1,450/);
+  await clickReal('Verify cash & approve DSR');await confirm();await until("document.querySelector('.dsr-report-preview img')?.naturalWidth===1200");
+  assert.equal(await evaluate("globalThis.__qaStore.entries.every(e=>e.status==='approved')"),true);
+  assert.equal(await evaluate("globalThis.__qaStore.cashAccounts.find(a=>a.id==='cash').balance"),65335000);
+  assert.equal(await evaluate("globalThis.__qaStore.dsrCashRequests[0].amount"),145000);
+  assert.equal(await evaluate("globalThis.__qaStore.inventoryProducts.find(p=>p.id==='product-0').quantityPieces"),119);
   const before=await evaluate('JSON.stringify(globalThis.__qaStore)');await shareFiles('Share PDF');const pdf=await evaluate("(async()=>{const f=globalThis.__dsrShared[0],b=await f.arrayBuffer();let s='';for(const v of new Uint8Array(b))s+=String.fromCharCode(v);return {type:f.type,name:f.name,data:btoa(s)};})()");assert.equal(pdf.type,'application/pdf');if(role==='admin')await writeFile('/tmp/dsr-report-sample.pdf',Buffer.from(pdf.data,'base64'));
   await evaluate('globalThis.__dsrShared=null');await shareFiles(await evaluate("[...document.querySelectorAll('.dsr-export-actions button')].find(b=>b.textContent.includes('Share image')).textContent.trim()"));const images=await evaluate("Promise.all(globalThis.__dsrShared.map(async f=>{const b=await f.arrayBuffer();let s='';for(const v of new Uint8Array(b))s+=String.fromCharCode(v);return {type:f.type,data:btoa(s)};}))");assert.ok(images.length>=1);assert.equal(images.every(f=>f.type==='image/png'),true);if(role==='admin')for(let i=0;i<images.length;i++)await writeFile('/tmp/dsr-report-page-'+(i+1)+'.png',Buffer.from(images[i].data,'base64'));
   assert.equal(await evaluate('JSON.stringify(globalThis.__qaStore)'),before,'Generation and sharing never persist images/PDFs or alter financial data');await fit('Report');await writeFile('/tmp/dsr-report-approved-'+role+'.png',Buffer.from((await send('Page.captureScreenshot',{format:'png'})).data,'base64'));await clickReal('Another date');await clickReal('View approved report');await until("document.querySelector('.dsr-report-preview img')?.naturalWidth===1200");assert.equal(await evaluate('JSON.stringify(globalThis.__qaStore)'),before,'Existing approved DSR reopens and regenerates without writes');
-  await evaluate("(async()=>{const {reviewedAt,reviewedBy,balanceBefore,balanceAfter,...e}=globalThis.__qaStore.entries.find(e=>e.id==='dsr-cash-recovery');await globalThis.__qaPostEntry({...e,id:'late-cash',status:'pending',amount:1000,number:'REC-009999'});})()");await until("document.querySelector('.dsr-export-unavailable')");await clickReal('Back');await until("document.querySelector('.dsr-final-title')");assert.equal(await evaluate("[...document.querySelectorAll('.dsr-step-footer button')].at(-1).disabled"),true);assert.match(await evaluate("document.querySelector('.dsr-step-body').textContent"),/Record staff cash in step 5/);console.log('PASS:',role,'six steps, separate online confirmations, expenses before actual handover, all-staff approval, on-demand PNG/PDF, reopening, no persistent exports and late-entry block');
+  await go('dsr-workflow&handover=received',role,320);await until("document.querySelector('.dsr-date-step input')");
+  for(let i=0;i<3;i++){await until("![...document.querySelectorAll('.dsr-step-footer button')].at(-1).disabled");await clickReal('Next');}
+  assert.match(await evaluate("document.querySelector('.dsr-cash-card').textContent"),/Rs 0/);
+  await clickReal('Approve DSR');await confirm();await until("document.querySelector('.dsr-report-preview img')?.naturalWidth===1200");
+  assert.equal(await evaluate("globalThis.__qaStore.cashHandovers.length"),1);
+  assert.equal(await evaluate("globalThis.__qaStore.staffCashAccounts.find(a=>a.id===globalThis.__dsrFixture.bid).pending"),2500000);
+  console.log('PASS:',role,'verify net cash beside the banks and share before receipt');
+
+ }
+ await go('dsr-workflow&sync=retry','admin',390);
+ await until("document.querySelector('.dsr-step-body [role=alert]')?.textContent.includes('Could not sync staff cash handovers')");
+ assert.equal(await evaluate("[...document.querySelectorAll('.dsr-step-footer button')].at(-1).disabled"),true);
+ await clickReal('Retry sync');
+ await until("!document.querySelector('.dsr-step-body [role=alert]')&&![...document.querySelectorAll('.dsr-step-footer button')].at(-1).disabled");
+ await clickReal('Next');await until("document.querySelector('.dsr-entry-card')");
+ console.log('PASS: failed handover sync identifies the source and retry restores the DSR without reloading');
+ for(const role of ['admin','accountant']){
+  await go('staff-transfers&dsr-cash=yes',role,320);
+  await until("document.querySelector('[aria-label=\"DSR cash receipts\"]')?.textContent.includes('Awaiting receipt')");
+  const starting=await evaluate("globalThis.__qaStore.cashAccounts.find(a=>a.id==='cash').balance");
+  await clickReal('Reject');await clickReal('No, not received');
+  await until("document.querySelector('[aria-label=\"DSR cash receipts\"]')?.textContent.includes('Not received yet')");
+  assert.equal(await evaluate("globalThis.__qaStore.cashAccounts.find(a=>a.id==='cash').balance"),starting);
+  await clickReal('Approve');await clickReal('Yes, received');
+  await until("document.querySelector('[aria-label=\"DSR cash receipts\"]')?.textContent.includes('Cash receipt confirmed')");
+  assert.equal(await evaluate("globalThis.__qaStore.cashAccounts.find(a=>a.id==='cash').balance"),starting+1800000);
+  console.log('PASS:',role,'No preserves cash and Yes posts the fixed total without an amount input');
  }
  for(const role of ['salesman','zic-salesperson']){await go('dsr-workflow',role,320);await until("document.querySelector('.daily-settlement')");assert.doesNotMatch(await evaluate("document.querySelector('.daily-settlement').textContent"),/Private salary fixture|Approve DSR|Share PDF/);console.log('PASS:',role,'own data only; no private expenses or approved all-staff export');}
+ await go('dsr-workflow','salesman',320);
+ await until("[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Close the Day'&&!b.disabled)");
+ await clickReal('Close the Day');await confirm();
+ await until("document.querySelector('.dsr-close-action').textContent.includes('Day closed')");
+ await evaluate("(async()=>{const row=globalThis.__qaStore.entries.find(e=>e.id==='dsr-cash-recovery');await globalThis.__qaPostEntry({...row,id:'after-day-close',number:'REC-004444'});})()");
+ await until("document.querySelector('.dsr-close-action').textContent.includes('Close the Day again')");
+ await clickReal('Close the Day again');await confirm();
+ await until("globalThis.__qaStore.dsrDayClosures[0].version===2");
+ for(const role of ['admin','accountant']){
+  await go('retailers&day-close=notice',role,320);await until("document.querySelector('.dsr-close-notice button')");
+  const date=await evaluate("globalThis.__qaStore.dsrDayClosures[0].date");
+  await evaluate("document.querySelector('.dsr-close-notice button').click()");
+  await until("document.querySelector('[aria-label=\"DSR date\"]')");
+  assert.equal(await evaluate("document.querySelector('[aria-label=\"DSR date\"]').value"),date);
+  await until("document.querySelector('.dsr-date-step').textContent.includes('changed after Tajammul closed')");
+ }
+ console.log('PASS: Tajammul closes and re-closes after a late entry; both managers open the notified DSR date');
 }finally{socket.close();}

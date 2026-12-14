@@ -26,6 +26,17 @@ test('oversized rows and long expense notes continue without clipping or discard
 test('item-wise totals fit with a typical 25-account DSR, preserve returns and never drop products',()=>{const report=fixture();report.itemSales={items:Array.from({length:14},(_,i)=>({productId:'p'+i,name:'ProductSummary'+String(i).padStart(2,'0')+' Engine Oil 1L',soldPieces:30+i,returnedPieces:i===2?2:0,salesPaisa:120000+i,discountPaisa:0,returnPaisa:i===2?1000:0,netSalesPaisa:120000+i-(i===2?1000:0)})),unitemizedSalesPaisa:0,unitemizedReturnPaisa:0};const pages=layoutDailyReport(report,measure),output=text(pages);assert.ok(pages.length<=2,`Expected up to two pages, got ${pages.length}`);assert.match(output,/ITEM-WISE SALES/);assert.match(output,/Returned: 2 pcs/);for(let i=0;i<14;i++)assert.equal(output.split('ProductSummary'+String(i).padStart(2,'0')).length-1,1);for(const draw of pages.flat())if(draw.kind==='text'){assert.ok(draw.size>=17);assert.ok(draw.y<=1600||draw.y===1655);}});
 
 import {summaryReportFixture} from './fixtures/dsr-summary';
-test('realistic 25 sales plus 25 recoveries and brand-product totals stay within two pages',()=>{const report=summaryReportFixture(),pages=layoutDailyReport(report,measure),output=text(pages);assert.ok(pages.length<=2,`Expected two pages, got ${pages.length}`);assert.match(output,/ITEM-WISE SALES/);assert.equal(report.itemSales!.items.length,14);assert.equal(report.itemSales!.items.reduce((n,r)=>n+r.netSalesPaisa,0),report.totals.creditSales+report.totals.cashSales);});
+test('50 product lines retain separate readable quantity and rate lines with complete summaries',()=>{const report=summaryReportFixture(),pages=layoutDailyReport(report,measure),output=text(pages);assert.ok(pages.length<=3,`Expected up to three readable pages, got ${pages.length}`);assert.match(output,/ITEM-WISE SALES/);assert.equal(report.itemSales!.items.length,14);assert.equal(report.itemSales!.items.reduce((n,r)=>n+r.netSalesPaisa,0),report.totals.creditSales+report.totals.cashSales);});
 
 test('large item summaries continue with every product retained and readable text',()=>{const report=fixture(1);report.itemSales={items:Array.from({length:120},(_,i)=>({productId:'p'+i,name:'TotalToken'+String(i).padStart(3,'0')+' '+('Long oil product name '.repeat(4)),soldPieces:10000000,returnedPieces:i%5===0?2:0,salesPaisa:1000000000,discountPaisa:0,returnPaisa:0,netSalesPaisa:1000000000})),unitemizedSalesPaisa:0,unitemizedReturnPaisa:0};const pages=layoutDailyReport(report,measure),output=text(pages);assert.ok(pages.length>2);assert.match(output,/ITEM-WISE SALES \(cont\.\)/);for(let i=0;i<120;i++)assert.equal(output.split('TotalToken'+String(i).padStart(3,'0')).length-1,1);for(const draw of pages.flat())if(draw.kind==='text'){assert.ok(draw.size>=17);assert.ok(draw.y<=1600||draw.y===1655);}});
+
+test('DSR places quantity and per-piece PKR price together below the product name',()=>{
+ const report=fixture(1);report.accounts[0].records[0].goods=['Long product name with packaging 20W-50 3L · 1 pcs × 800'];
+ const draws=layoutDailyReport(report,measure).flat().filter((d):d is Extract<ReportDraw,{kind:'text'}>=>d.kind==='text');
+ const rate=draws.find(d=>d.value==='1 piece · 800 PKR/pc');
+ assert.ok(rate,'Quantity and rate must share their own complete line');
+ assert.ok(draws.some(d=>d.value.includes('20W-50 3L')&&d.y<rate.y));
+ assert.ok(!draws.some(d=>d.value==='1'||d.value==='800'));
+ report.accounts[0].records[0].goods=['Oil\n6 pieces · 800 PKR/pc'];
+ assert.match(text(layoutDailyReport(report,measure)),/6 pieces · 800 PKR\/pc/);
+});

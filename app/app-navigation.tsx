@@ -2,20 +2,23 @@
 import {createContext,useCallback,useContext,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 import type {Entry} from '@/lib/ledger';
 
-export type AdminSection='assets'|'settings'|'print-activity'|'printer-settings'|'family-friends'|'customers'|'cash-accounts'|'account-activity'|'route-management'|'expenses'|'profit-loss'|'vendors'|'inventory';
+export type AdminSection='staff-transfers'|'assets'|'settings'|'retailer-credit'|'print-activity'|'printer-settings'|'family-friends'|'customers'|'cash-accounts'|'account-activity'|'route-management'|'expenses'|'profit-loss'|'vendors'|'inventory';
 export type AppScreen={
- useAdvance?:boolean; printingStatement?:boolean; receiptEntryId?:string|null; adminMenuOpen?:boolean; adminSection?:AdminSection|null; cashTransferOpen?:boolean; cashDirect?:{account:import('@/lib/cash-accounts').CashAccountId;kind:'deposit'|'withdrawal'}|null; cashHistoryAccount?:import('@/lib/cash-accounts').CashAccountId|null;
- tab:'retailers'|'activity'|'dsr'|'verifications'; selected:string|null;
+ printingStatement?:boolean; receiptEntryId?:string|null; adminMenuOpen?:boolean; adminSection?:AdminSection|null; cashTransferOpen?:boolean; cashDirect?:{account:import('@/lib/cash-accounts').CashAccountId;kind:'deposit'|'withdrawal'}|null; cashHistoryAccount?:import('@/lib/cash-accounts').CashAccountId|null;
+ tab:'retailers'|'activity'|'dsr'|'verifications'|'analytics'; selected:string|null;
  action:'sale-return'|'visit'|'recovery'|'sale'|'cash-sale'|'sale-choice'|'adjustment'|'note'|'contact'|null;
  editing:Entry|null; addingRetailer:boolean; mergingRetailers?:boolean; managingTags?:boolean; taggingRetailer?:boolean; viewingNotes?:boolean; tagFilterOpen?:boolean; deletingRetailer?:boolean; filters:boolean;
- dsrView:'list'|'draft'|'report'; dsrReportId:string|null; dsrRowOpen:boolean; dsrDeleteOpen?:boolean; dsrStep?:number; dsrRowStep?:number;
+ dsrDate?:string; dsrView:'list'|'draft'|'report'; dsrReportId:string|null; dsrRowOpen:boolean; dsrDeleteOpen?:boolean; dsrStep?:number; dsrRowStep?:number;
 };
-export const homeScreen:AppScreen={useAdvance:false,printingStatement:false,receiptEntryId:null,adminMenuOpen:false,adminSection:null,cashTransferOpen:false,cashDirect:null,cashHistoryAccount:null,managingTags:false,taggingRetailer:false,viewingNotes:false,tagFilterOpen:false,tab:'retailers',selected:null,action:null,editing:null,addingRetailer:false,mergingRetailers:false,filters:false,dsrView:'list',dsrReportId:null,dsrRowOpen:false,dsrDeleteOpen:false,dsrStep:0,dsrRowStep:0};
+export const homeScreen:AppScreen={printingStatement:false,receiptEntryId:null,adminMenuOpen:false,adminSection:null,cashTransferOpen:false,cashDirect:null,cashHistoryAccount:null,managingTags:false,taggingRetailer:false,viewingNotes:false,tagFilterOpen:false,deletingRetailer:false,tab:'retailers',selected:null,action:null,editing:null,addingRetailer:false,mergingRetailers:false,filters:false,dsrDate:undefined,dsrView:'list',dsrReportId:null,dsrRowOpen:false,dsrDeleteOpen:false,dsrStep:0,dsrRowStep:0};
 type HistoryEntry={kind:'screen';screen:AppScreen;depth:number}|{kind:'boundary'};
 type Navigation={screen:AppScreen;navigate:(changes:Partial<AppScreen>,replace?:boolean)=>void;back:()=>void;dismiss:()=>void;goBack:(steps:number)=>void};
 const Context=createContext<Navigation|null>(null);
 const stateKey='recoveryNavigation';
 const exitWindow=2500;
+function normalizeScreen(screen:AppScreen):AppScreen{
+ return {...homeScreen,...screen,deletingRetailer:!!screen.selected&&screen.deletingRetailer===true};
+}
 
 export function AppNavigation({children}:{children:ReactNode}){
  const [screen,setScreen]=useState<AppScreen>(homeScreen),[exitHint,setExitHint]=useState(false);
@@ -31,7 +34,8 @@ export function AppNavigation({children}:{children:ReactNode}){
   if(stored?.kind==='screen'&&(stored.screen.action as string)==='promise')stored.screen={...stored.screen,action:null};
   if(stored?.kind==='screen'&&stored.screen.tab==='verifications')stored.screen={...homeScreen,tab:'dsr'};
   if(stored?.kind==='screen'){
-   current.current={screen:stored.screen,depth:stored.depth};setScreen(stored.screen);
+   const restored=normalizeScreen({...stored.screen,deletingRetailer:false});
+   current.current={screen:restored,depth:stored.depth};setScreen(restored);
   }else{
    write({kind:'boundary'},true);write({kind:'screen',screen:homeScreen,depth:0});
   }
@@ -40,6 +44,7 @@ export function AppNavigation({children}:{children:ReactNode}){
    if(entry?.kind==='screen'&&(entry.screen.action as string)==='promise')entry.screen={...entry.screen,action:null};
    if(entry?.kind==='screen'&&entry.screen.tab==='verifications')entry.screen={...homeScreen,tab:'dsr'};
    if(entry?.kind==='screen'){
+    entry.screen=normalizeScreen(entry.screen);
     clearHint();
     const active=current.current;
     const skipping=skipWizardBack.current;skipWizardBack.current=false;
@@ -73,7 +78,8 @@ export function AppNavigation({children}:{children:ReactNode}){
   return()=>{window.removeEventListener('popstate',onPop);window.removeEventListener('pageshow',onPageShow);if(hintTimer.current)clearTimeout(hintTimer.current);};
  },[clearHint,write]);
  const navigate=useCallback((changes:Partial<AppScreen>,replace=false)=>{
-  clearHint();const next={...current.current.screen,...changes};
+  clearHint();const previous=current.current.screen;
+  const next=normalizeScreen({...previous,...changes,...(changes.selected!==undefined&&changes.selected!==previous.selected?{deletingRetailer:false}:{})});
   if(JSON.stringify(next)===JSON.stringify(current.current.screen))return;
   const depth=current.current.depth+(replace?0:1);
   write({kind:'screen',screen:next,depth},replace);current.current={screen:next,depth};setScreen(next);

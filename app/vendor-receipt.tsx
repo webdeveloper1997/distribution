@@ -13,7 +13,7 @@ import {escpos} from '@/lib/printing/escpos';
 export type VendorReceiptData={kind:'purchase'|'payment';number:string;date:string;amount:number;items:TradeLine[];payment:string;account:string;note:string;balanceAfter:number;advanceAppliedPaisa?:number};
 function vendorDocument(row:VendorReceiptData,name:string,testing:boolean):PrintDocument{
  const title=row.kind==='purchase'?'Purchase invoice':'Vendor payment receipt';
- const lines=[{text:'Chaudhary Traders',bold:true},{text:title,bold:true},...(testing?[{text:'TEST DOCUMENT'}]:[]),{text:name,bold:true},{text:row.number},{text:row.date}];
+ const lines=[{text:'Chaudhary Traders',bold:true},{text:title,bold:true},...(testing?[{text:'TEST DOCUMENT'}]:[]),{text:'Vendor: '+name,bold:true},{text:row.number},{text:row.date}];
  for(const item of row.items??[])lines.push({text:item.name,bold:true},{text:item.quantityPieces+' pcs · Rs '+formatUnitPrice(item)+' / '+item.priceBasis+' · Rs '+money(item.amount)});
  lines.push({text:(row.kind==='purchase'?'Purchase total':'Paid')+' · Rs '+money(row.amount),bold:true},{text:row.account?'Paid from '+cashAccountName(row.account):row.payment==='advance'?'Vendor advance':'Credit purchase'});
  if(row.advanceAppliedPaisa)lines.push({text:'Advance applied · Rs '+money(row.advanceAppliedPaisa)});
@@ -42,5 +42,5 @@ export default function VendorReceipt({row,name}:{row:VendorReceiptData;name:str
  },[documentModel,row.number]);
  return <div className="vendor-receipt"><canvas ref={canvas} role="img" aria-label={documentModel.lines.map(l=>l.text).join('. ')} style={{width:'100%',height:'auto'}}/><button className="primary full" disabled={!file} onClick={async()=>{
   if(!file)return;try{if(navigator.canShare?.({files:[file]}))await navigator.share({files:[file],title:documentModel.title});else{const url=URL.createObjectURL(file),link=document.createElement('a');link.href=url;link.download=file.name;link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);}}catch(e){if((e as Error).name!=='AbortError')setError((e as Error).message);}
- }}>Share / save image</button><button className="secondary full" onClick={()=>{try{const cfg=loadPrinterConfig(scope);if(androidDevice(navigator.userAgent)&&cfg.enabled)launcher.current(escpos(documentModel,cfg.columns,cfg.textScale),{android:true,launch:url=>location.assign(url)});else browserPrint(previewText(documentModel,cfg.columns),cfg.columns);}catch(e){setError((e as Error).message);}}}>Print receipt</button>{error&&<p role="alert">{error}</p>}</div>;
+ }}>Share vendor receipt image</button><button className="secondary full" onClick={()=>{try{const cfg=loadPrinterConfig(scope);if(androidDevice(navigator.userAgent)&&cfg.enabled)launcher.current(escpos(documentModel,cfg.columns,cfg.textScale),{android:true,launch:url=>location.assign(url)});else browserPrint(previewText(documentModel,cfg.columns),cfg.columns);}catch(e){setError((e as Error).message);}}}>Print receipt</button>{error&&<p role="alert">{error}</p>}</div>;
 }

@@ -1,6 +1,7 @@
 import {parseUnitPrice,preciseLineAmount} from './price-input';
+import {stockLocation,type StockLocation} from './stock-locations';
 export const MAX_TRADE_LINES=8;
-export type TradeLine={brandName?:string;productId:string;name:string;piecesPerCarton:number;volumeMl:number|null;quantityPieces:number;priceBasis:'piece'|'carton';pricePaisa:number;unitPrice?:string;amount:number};
+export type TradeLine={stockLocation?:StockLocation;brandName?:string;productId:string;name:string;piecesPerCarton:number;volumeMl:number|null;quantityPieces:number;priceBasis:'piece'|'carton';pricePaisa:number;unitPrice?:string;amount:number};
 export type FifoLayer={id:string;date:string;pieces:number;costPaisa:number;order?:string};
 export type FifoBook={layers:FifoLayer[];totalCostPaisa:number};
 export type FifoAllocation=FifoLayer&{productId:string};
@@ -18,7 +19,8 @@ export function makeTradeLine(input:Omit<TradeLine,'amount'>):TradeLine{
  if(!exact&&!Number.isSafeInteger(input.quantityPieces*input.pricePaisa))throw Error('Line amount is too large.');
  const divisor=input.priceBasis==='carton'?input.piecesPerCarton:1,amount=exact?preciseLineAmount(exact.unitPrice,input.quantityPieces,divisor):ratioMoney(input.quantityPieces*input.pricePaisa,divisor);
  if(amount<1||amount>10000000000)throw Error('Line total is outside the supported amount range.');
- return {productId:input.productId,name:input.name,piecesPerCarton:input.piecesPerCarton,volumeMl:input.volumeMl,quantityPieces:input.quantityPieces,priceBasis:input.priceBasis,pricePaisa:input.pricePaisa,amount,...(exact?{unitPrice:exact.unitPrice}:{}),...(input.brandName!==undefined?{brandName:input.brandName}:{})};
+ const location=stockLocation(input.stockLocation);
+ return {...(input.stockLocation!==undefined?{stockLocation:location}:{}),productId:input.productId,name:input.name,piecesPerCarton:input.piecesPerCarton,volumeMl:input.volumeMl,quantityPieces:input.quantityPieces,priceBasis:input.priceBasis,pricePaisa:input.pricePaisa,amount,...(exact?{unitPrice:exact.unitPrice}:{}),...(input.brandName!==undefined?{brandName:input.brandName}:{})};
 }
 export function tradeTotal(lines:TradeLine[]){
  if(!lines.length||lines.length>MAX_TRADE_LINES||new Set(lines.map(line=>line.productId)).size!==lines.length)throw Error(`Choose 1–${MAX_TRADE_LINES} distinct products.`);

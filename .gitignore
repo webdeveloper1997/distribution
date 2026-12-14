@@ -28,3 +28,21 @@ data/maintenance-corrections/
 *.key
 *.pdf
 /WhatsApp Image*
+
+/firebase-export-*/
+/CONTACT_IMPORT_REVIEW.md
+/LEDGER_IMPORT_REVIEW.md
+/gha-creds-*.json
+
+# Private one-time maintenance recipes and their account identifiers.
+/scripts/cancel-duplicate-irfan-recovery.mts
+/scripts/correct-dsr-handover-dates.mjs
+/scripts/correct-salary-paying-account.mjs
+/scripts/import-am-lubricants-return.mts
+/scripts/import-financing.mts
+/scripts/import-zero-balance-retailers.mts
+/scripts/reclassify-imran-petty-withdrawals.mts
+/scripts/reclassify-shahid-customer.mjs
+/scripts/record-shahid-receipt.mjs
+/scripts/replace-tariq-with-imran.mjs
+/scripts/reverse-owner-printer-duplicate.mts
