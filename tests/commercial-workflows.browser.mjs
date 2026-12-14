@@ -17,14 +17,14 @@ async function go(screen,role,width=390){await send('Emulation.setDeviceMetricsO
 
 try{
  for(const role of ['admin','accountant']){
-  await go('customer-advance',role);await until("document.querySelector('.customer-details')");await click('Sale');await click('Use advance · Rs 5,000');await click('Next');await click('Add product');
+  await go('customer-advance',role);await until("document.querySelector('.customer-details')");await click('Sale');assert.equal(await evaluate("document.querySelectorAll('.sale-choice-sheet button.full').length"),2);await click('Credit / Advance Sale');await click('Next');await click('Add product');
   await until("document.querySelector('.stock-choice')");await evaluate("document.querySelector('.stock-choice').click()");await fill('[aria-label="Cartons"]','2');await click('Next');
-  await evaluate("document.querySelector('input[value=total]').click()");await fill('[aria-label="Price (Rs)"]','3000.01');await click('Add to bill');await click('Next');await until("document.querySelector('.wizard-review')");
-  assert.match(await evaluate("document.querySelector('.wizard-review').textContent"),/Advance remainingRs 1,999.99/);
+  await evaluate("document.querySelector('input[value=total]').click()");await fill('[aria-label="Price (Rs)"]',role==='admin'?'3000.01':'6500.01');await click('Add to bill');await click('Next');await until("document.querySelector('.wizard-review')");
+  assert.match(await evaluate("document.querySelector('.wizard-review').textContent"),role==='admin'?/Advance remainingRs 1,999.99/:/Balance dueRs 1,500.01/);
   const before=await evaluate("globalThis.__qaStore.cashAccounts.map(a=>a.balance)");
-  await click('Save sale from advance');await until("globalThis.__qaStore.entries.some(e=>e.type==='sale'&&e.retailerId==='customer-named')");
+  await click('Save credit / advance sale');await until("globalThis.__qaStore.entries.some(e=>e.type==='sale'&&e.retailerId==='customer-named')");
   assert.deepEqual(await evaluate("globalThis.__qaStore.cashAccounts.map(a=>a.balance)"),before);
-  assert.equal(await evaluate("globalThis.__qaStore.entries.find(e=>e.type==='sale'&&e.retailerId==='customer-named').balanceAfter"),-199999);
+  assert.equal(await evaluate("globalThis.__qaStore.entries.find(e=>e.type==='sale'&&e.retailerId==='customer-named').balanceAfter"),role==='admin'?-199999:150001);
   await go('family-friends',role);await click('Add person');await fill('[aria-label="Financing name"]','Test receivable');
   await evaluate("(()=>{const s=document.querySelector('.finance-dialog select');s.value='receivable';s.dispatchEvent(new Event('change',{bubbles:true}));})()");
   await fill('.finance-dialog input[inputmode="decimal"]','123.45');await click('Save');

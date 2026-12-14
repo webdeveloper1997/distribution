@@ -1,3 +1,4 @@
+import {creditDueDate} from './credit-terms';
 import type {Entry} from './ledger';
 import {saleTotal} from './sale-discount';
 import {makeTradeLine,tradeTotal} from './stock-trade';
@@ -13,6 +14,7 @@ export function decodeEntry(data:Record<string,any>,id:string):Entry{
 }
 export function encodeEntry(entry:Entry){
  const {id:_,items,itemsInvalid:__,...data}=entry;
+ if(entry.type==='sale')data.dueDate=creditDueDate(entry.date);
  if(items)data.itemsJson=JSON.stringify(items.map(makeTradeLine));
  if(entry.revisions)data.revisions=entry.revisions.map(revision=>{const {items:oldItems,...old}=revision;return {...old,...(oldItems?{itemsJson:revision.itemsJson??JSON.stringify(oldItems)}:{})};});
  return data;

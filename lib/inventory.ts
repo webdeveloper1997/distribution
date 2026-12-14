@@ -1,15 +1,16 @@
+import {validateOfficePieces} from './stock-locations';
 import {parsePrice} from './price-input';
 export type InventoryBrand={id:string;name:string;categoryId:string};
 export type InventoryCategory={id:string;name:string};
 export type InventorySource={batchId:string;row:number;group:string;description:string;quantity:number;averageCostPaisa:number;assetValuePaisa:number;quantityFormula:string;issues:string[]};
-export type InventoryFields={frequentlyUsed?:boolean;name:string;brandId:string;categoryId:string;kind:'fluid'|'filter'|'other';volumeMl:number|null;piecesPerCarton:number|null;quantityPieces:number;costPaisa:number;costBasis:'piece'|'carton'|'unconfirmed';inventoryVerified:boolean;reviewNote:string};
+export type InventoryFields={officePieces?:number;frequentlyUsed?:boolean;name:string;brandId:string;categoryId:string;kind:'fluid'|'filter'|'other';volumeMl:number|null;piecesPerCarton:number|null;quantityPieces:number;costPaisa:number;costBasis:'piece'|'carton'|'unconfirmed';inventoryVerified:boolean;reviewNote:string};
 export type InventoryProduct=InventoryFields&{fifo?:import('./stock-trade').FifoBook;operationTradeId?:string;id:string;version:number;source:InventorySource|null;lastMovementId:string;updatedAt?:unknown;updatedBy:string;createdAt?:unknown;createdBy:string};
-export type InventoryView=Pick<InventoryProduct,'frequentlyUsed'|'id'|'name'|'brandId'|'categoryId'|'kind'|'volumeMl'|'piecesPerCarton'|'quantityPieces'|'inventoryVerified'|'version'>;
+export type InventoryView=Pick<InventoryProduct,'officePieces'|'frequentlyUsed'|'id'|'name'|'brandId'|'categoryId'|'kind'|'volumeMl'|'piecesPerCarton'|'quantityPieces'|'inventoryVerified'|'version'>;
 // Allowlist, never a spread: source references, review notes and audit snapshots
 // can contain prices too. Firestore cannot grant access to individual fields.
 export function inventoryView(product:InventoryView):InventoryView{
  const {id,name,brandId,categoryId,kind,volumeMl,piecesPerCarton,quantityPieces,inventoryVerified,version}=product;
- return {id,name,brandId,categoryId,kind,volumeMl,piecesPerCarton,quantityPieces,inventoryVerified,version,...(product.frequentlyUsed!==undefined?{frequentlyUsed:product.frequentlyUsed}:{})};
+ return {id,name,brandId,categoryId,kind,volumeMl,piecesPerCarton,quantityPieces,inventoryVerified,version,...(product.officePieces!==undefined?{officePieces:product.officePieces}:{}),...(product.frequentlyUsed!==undefined?{frequentlyUsed:product.frequentlyUsed}:{})};
 }
 export function inventoryCategory(product:Pick<InventoryFields,'categoryId'|'brandId'>,brands:InventoryBrand[]){return product.categoryId||brands.find(brand=>brand.id===product.brandId)?.categoryId||'';}
 export function inventoryValue(product:InventoryFields){
@@ -40,6 +41,7 @@ export function validateInventory(input:InventoryFields,source:InventorySource|n
  if(next.volumeMl!==null&&(!Number.isSafeInteger(next.volumeMl)||next.volumeMl<1||next.volumeMl>1000000))throw Error('Enter a bottle size between 0.001 and 1,000 litres.');
  if(next.piecesPerCarton!==null&&(!Number.isSafeInteger(next.piecesPerCarton)||next.piecesPerCarton<1||next.piecesPerCarton>10000))throw Error('Enter whole pieces per carton between 1 and 10,000.');
  if(next.reviewNote.length>2000)throw Error('Keep the review note within 2,000 characters.');
+ if(next.officePieces!==undefined)validateOfficePieces(next.quantityPieces,next.officePieces);
  if(next.frequentlyUsed!==undefined&&typeof next.frequentlyUsed!=='boolean')throw Error('Invalid frequently used status.');
  if(typeof next.inventoryVerified!=='boolean')throw Error('Invalid verification status.');
  if(next.inventoryVerified){const problems=inventoryProblems(next,source);if(problems.length)throw Error(problems.join(' '));}
@@ -54,5 +56,5 @@ export function inventoryDecimal(value:string,multiplier:number){
 }
 export function inventoryFields(product:InventoryFields):InventoryFields{
  const {name,brandId,categoryId,kind,volumeMl,piecesPerCarton,quantityPieces,costPaisa,costBasis,inventoryVerified,reviewNote}=product;
- return {name,brandId,categoryId,kind,volumeMl,piecesPerCarton,quantityPieces,costPaisa,costBasis,inventoryVerified,reviewNote,...(product.frequentlyUsed!==undefined?{frequentlyUsed:product.frequentlyUsed}:{})};
+ return {name,brandId,categoryId,kind,volumeMl,piecesPerCarton,quantityPieces,costPaisa,costBasis,inventoryVerified,reviewNote,...(product.officePieces!==undefined?{officePieces:product.officePieces}:{}),...(product.frequentlyUsed!==undefined?{frequentlyUsed:product.frequentlyUsed}:{})};
 }

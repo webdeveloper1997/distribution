@@ -17,9 +17,10 @@ const staff=[profile,{uid:'other-staff',name:'Other Salesperson',role:'salesman'
 const expenses=[{id:'food-1',date:day,categoryId:'food',categoryName:'Food',amount:25000,description:'Lunch during deliveries',account:'staff',staffId:uid,staffName:profile.name,staffVisible:true,status:'pending',createdBy:uid,createdName:profile.name,createdAt:stamp,version:1},{id:'salary-1',date:day,categoryId:'salaries',categoryName:'Salaries',amount:3000000,description:'Private salary fixture',account:'cash',staffId:'',staffName:'',staffVisible:false,status:'approved',createdBy:'admin',createdName:'Muhammad',createdAt:stamp,version:1}];
 const catalog={areas:Array.from({length:36},(_,i)=>({id:'area-'+i,name:i===0?'Ali Pur':'Example Area '+i,routeId:i<18?'route-1':'route-2',deleted:false,aliases:[]})),routes:[{id:'route-1',name:'Islamabad deliveries'},{id:'route-2',name:'Rawalpindi deliveries'}]};
 const vendors=Array.from({length:26},(_,i)=>({id:'vendor-'+i,name:i===0?'Example Lubricants Distribution and Supply Company':'Example Vendor '+String(i).padStart(2,'0'),phone:'03001234567',contacts:[{phone:'03001234567',name:'Distributor'}],balancePaisa:12500000+i*100,version:1,deleted:false}));
-const cash=['cash','petty-cash','muhammad-easypaisa','albaraka-ct','albaraka-2'].map((id,i)=>({id,balance:[25000000,1000000,0,123456789,403012][i],pending:0,openingSet:true}));
+const cash=['cash','petty-cash','muhammad-easypaisa','albaraka-ct','albaraka-2'].map((id,i)=>({id,balance:[65355000,5468400,0,955386844,316817][i],pending:0,openingSet:true}));
 
 if(screen==='dsr-workflow'){
+ if(params.get('sync')==='retry')globalThis.__qaFailSubscription='staffCashTransfers';
  const aid=role==='salesman'||role==='zic-salesperson'?uid:'staff-a',bid='staff-b';
  staff.splice(0,staff.length,profile,...(aid===uid?[]:[{uid:aid,name:'Tajammul',role:'salesman',active:true}]),{uid:bid,name:'Hassan',role:'zic-salesperson',active:true});
  const base={retailerId:'shop-0',date:day,createdAt:stamp,note:'',dueDate:'',status:'pending',createdBy:aid,createdName:'Tajammul',createdRole:'salesman'};
@@ -31,13 +32,62 @@ if(screen==='dsr-workflow'){
 }
 globalThis.__mobileUI={profile,retailers,entries,products,catalog,staff};
 globalThis.__qaStore={users:staff.map(s=>({...s,id:s.uid})),staffDirectory:staff.map(s=>({...s,id:s.uid})),retailers,entries,expenseCategories:categories,expenses,staffCashAccounts:[{id:uid,balance:1500000,pending:120000}],cashHandovers:[],settlementReports:[],cashAccounts:cash,cashMovements:[],vendors,vendorEntries:[],inventoryProducts:products,inventoryViews:products.map(({costPaisa,costBasis,reviewNote,source,...rest})=>rest),inventoryBrands:[{id:'zic',name:'ZIC',categoryId:'oils'},{id:'shell',name:'Shell',categoryId:'oils'}],inventoryCategories:[{id:'oils',name:'Engine oils'}],retailerTags:[{id:'verified',name:'Verified balance'}],accountPresence:staff.map(s=>({id:s.uid,lastSeenAt:{seconds:Math.floor(Date.now()/1000)}})),settings:[{id:'paymentDetails',numbers:{'albaraka-ct':'0112096529021','albaraka-2':'0102293094016'}}]};
+if(screen==='staff-transfers'){
+ const ids={h:role==='zic-salesperson'?uid:'handover-hassan',t:role==='salesman'?uid:'handover-tajammul',i:role==='accountant'?uid:'handover-imran'};
+ const people=[{uid:ids.h,name:'Hassan',role:'zic-salesperson',active:true},{uid:ids.t,name:'Tajammul',role:'salesman',active:true},{uid:ids.i,name:'Imran',role:'accountant',active:true},...(role==='admin'?[profile]:[])];
+ globalThis.__mobileUI.staff=people;globalThis.__qaStore.users=people.map(p=>({...p,id:p.uid}));globalThis.__qaStore.staffDirectory=people.map(p=>({...p,id:p.uid}));
+ globalThis.__qaStore.staffCashAccounts=[{id:ids.h,balance:100000,pending:20000,handoverReserved:30000},{id:ids.t,balance:50000,pending:0,handoverReserved:0}];globalThis.__qaStore.cashAccounts.find(a=>a.id==='cash').balance=100000;
+ const make=(id,to,name,kind,amount,received=false)=>({id,senderId:ids.h,senderName:'Hassan',recipientId:to,recipientName:name,recipientKind:kind,amount,date:day,note:'Synthetic cash handover',status:received?'received':'pending',version:received?2:1,createdBy:ids.h,createdAt:stamp,updatedBy:received?to:ids.h,updatedAt:stamp,lastEventId:id+'-'+(received?'0000000002':'0000000001'),lastActorName:received?name:'Hassan',lastReason:'',...(received?{receivedBy:to,receivedName:name,receivedAt:stamp,receivedAmount:amount}:{})});
+ const transfers=[make('0000000000001-taj',ids.t,'Tajammul','staff',20000),make('0000000000002-imran',ids.i,'Imran','cash',10000),make('0000000000003-received',ids.t,'Tajammul','staff',5000,true)];
+ globalThis.__qaStore.staffCashTransfers=transfers;globalThis.__qaStore.staffTransferEvents=transfers.map(({id,...row})=>({id:row.lastEventId,transferId:id,version:row.version,action:row.status==='received'?'received':'submitted',actorId:row.updatedBy,actorName:row.lastActorName,actorRole:row.status==='received'?'salesman':'zic-salesperson',reason:'',before:{},after:row,createdAt:stamp}));
+}
+
 if(screen==='dsr-workflow')globalThis.__qaStore.staffCashAccounts=[{id:globalThis.__dsrFixture.aid,balance:0,pending:150000}];
+if(screen==='dsr-workflow'&&params.get('handover')==='received'){
+ const {aid,bid}=globalThis.__dsrFixture;
+ const recovery={id:'hassan-cash',retailerId:'shop-0',date:day,createdAt:stamp,note:'',dueDate:'',status:'pending',createdBy:bid,createdName:'Hassan',createdRole:'zic-salesperson',type:'recovery',amount:1850000,cashCustody:'staff',paymentAccount:'cash',number:'REC-001850'};
+ const tomorrow=new Date(Date.parse(day+'T12:00:00Z')+86400000).toISOString().slice(0,10);
+ entries.splice(0,entries.length,recovery,{...recovery,id:'hassan-next-day',date:tomorrow,amount:2500000});expenses.splice(0,expenses.length);
+ globalThis.__qaStore.staffCashTransfers=[{id:'received-handover',date:day,senderId:bid,senderName:'Hassan',recipientId:aid,recipientName:'Tajammul',recipientKind:'staff',status:'received',amount:1850000,version:2,createdAt:stamp}];
+ globalThis.__qaStore.staffCashAccounts=[{id:bid,balance:-1850000,pending:4350000},{id:aid,balance:0,pending:0}];
+ globalThis.__qaStore.cashHandovers=[{id:'company-receipt',date:day,staffId:aid,staffName:'Tajammul',amount:1850000,note:'',createdBy:uid,createdName:profile.name,createdAt:stamp}];
+ for(const id of ['albaraka-ct','muhammad-easypaisa'])cash.find(a=>a.id===id).pending=0;
+}
+
+
+if(screen==='dsr-workflow'&&params.get('handover')==='two-dates'){
+ const {aid,bid}=globalThis.__dsrFixture,early=new Date(Date.parse(day+'T12:00:00Z')-2*86400000).toISOString().slice(0,10),later=new Date(Date.parse(day+'T12:00:00Z')-86400000).toISOString().slice(0,10);
+ const e={id:'tajammul-early',retailerId:'shop-0',date:early,createdAt:stamp,note:'',dueDate:'',status:'pending',createdBy:aid,createdName:'Tajammul',createdRole:'salesman',type:'recovery',amount:8750000,cashCustody:'staff',paymentAccount:'cash',number:'REC-008750'};
+ entries.splice(0,entries.length,e);expenses.splice(0,expenses.length,{id:'early-expense',origin:'dsr',date:early,categoryId:'food',categoryName:'Daily expenses',amount:227000,description:'Two-day regression',account:'staff',staffId:aid,staffName:'Tajammul',staffVisible:true,status:'approved',createdBy:uid,createdName:profile.name,createdAt:stamp,version:1});
+ globalThis.__qaStore.staffCashTransfers=[{id:'later-transfer',date:later,senderId:bid,senderName:'Hassan',recipientId:aid,recipientName:'Tajammul',recipientKind:'staff',status:'received',amount:1850000,version:2,createdAt:stamp}];
+ globalThis.__qaStore.staffCashAccounts=[{id:aid,balance:1623000,pending:8750000}];
+ for(const id of ['albaraka-ct','muhammad-easypaisa'])cash.find(a=>a.id===id).pending=0;
+ globalThis.__dsrFixture.early=early;
+}
+
+if(screen==='staff-transfers'&&params.get('dsr-cash')==='yes'){
+ const q=globalThis.__qaStore,staffId='handover-tajammul';
+ q.entries.splice(0,q.entries.length,{id:'verified-cash-sale',retailerId:'shop-0',createdBy:staffId,createdName:'Tajammul',type:'recovery',date:day,amount:1800000,status:'approved',cashCustody:'staff',paymentAccount:'cash',createdAt:stamp,note:'',dueDate:''});
+ q.staffCashAccounts.find(a=>a.id===staffId).balance=1800000;
+ q.dsrCashRequests=[{id:'verified-dsr-cash',staffId,staffName:'Tajammul',amount:1800000,date:day,status:'pending',approvedBy:'admin',approvedName:'Muhammad',approvedAt:stamp,reportVersion:1}];
+}
+if(params.get('day-close')==='notice'){
+ const closedDate=new Date(Date.parse(day+'T12:00:00Z')-86400000).toISOString().slice(0,10);
+ globalThis.__qaStore.dsrDayClosures=[{id:closedDate,date:closedDate,staffId:'staff-a',staffName:'Tajammul',closedAt:stamp,signature:'0'.repeat(32),version:1}];
+}
+if(params.get('fixture')==='inactivity'){
+ const ago=days=>new Date(Date.parse(day+'T12:00:00Z')-days*86400000).toISOString().slice(0,10);
+ const shop=(id,name,asOf=ago(180))=>({id,name,asOf,area:'Ali Pur',phone:'',location:'',opening:[0,0,0,0]});
+ const txn=(id,retailerId,date,extra={})=>({id,retailerId,date,createdAt:date+'T11:00:00Z',type:'recovery',status:'approved',amount:1000,note:'',dueDate:'',...extra});
+ retailers.splice(0,retailers.length,shop('active-shop','Recent retailer'),shop('two-month-shop','Two month retailer'),shop('three-month-shop','Three month retailer'),shop('old-empty','Established empty retailer'),shop('new-empty','New empty retailer',ago(10)));
+ entries.splice(0,entries.length,txn('recent-sale','active-shop',ago(8)),txn('two-old','two-month-shop',ago(75)),txn('three-old','three-month-shop',ago(115)),txn('recent-note','three-month-shop',ago(1),{type:'note-change'}),txn('cancelled-recovery','three-month-shop',ago(1),{status:'cancelled'}));
+}
 const base={receiptEntryId:null,adminMenuOpen:false,adminSection:null,cashTransferOpen:false,cashHistoryAccount:null,managingTags:false,taggingRetailer:false,viewingNotes:false,tagFilterOpen:false,tab:'retailers',selected:null,action:null,editing:null,addingRetailer:false,mergingRetailers:false,filters:false,dsrView:'list',dsrReportId:null,dsrRowOpen:false};
 globalThis.__mobileUI.initial={...base,...(['retailers','activity','dsr','dsr-workflow'].includes(screen)?{tab:screen==='dsr-workflow'?'dsr':screen}:screen==='customer-advance'?{adminSection:'customers',selected:'customer-named'}:screen==='retailer'?{selected:'shop-0'}:screen==='new-retailer'?{addingRetailer:true}:screen==='menu'?{adminMenuOpen:true}:screen==='merge'?{mergingRetailers:true}:screen==='tags'?{managingTags:true}:screen==='notes'?{selected:'shop-0',viewingNotes:true}:screen==='retailer-tags'?{selected:'shop-0',taggingRetailer:true}:['contact','adjustment','recovery','sale-choice','sale','cash-sale','visit'].includes(screen)?{selected:'shop-0',action:screen}:screen==='receipt'?{receiptEntryId:'entry-0'}:{adminSection:screen})};
 `;
 const login="import {useState} from 'react';import {LogIn} from 'lucide-react';import {authErrorMessage} from '@/lib/account-access';const useFirebaseEmulators=false;const signInAccount=async()=>{};\n"+(await readFile('app/auth-gate.tsx','utf8')).split('function SignIn(')[1];
 const loginModule=login.replace('const signInAccount=async()=>{};\n', 'const signInAccount=async()=>{};\nexport default function SignIn(');
-const navigation=`import React from 'react';export const homeScreen={tab:'retailers',selected:null,action:null,editing:null,addingRetailer:false,filters:false,adminSection:null,adminMenuOpen:false};const C=React.createContext(null);export function AppNavigation({children}){const [screen,set]=React.useState(globalThis.__mobileUI.initial),stack=React.useRef([]);const nav={screen,navigate:(next,replace)=>{if(!replace)stack.current.push(screen);set({...screen,...next});},back:()=>set(stack.current.pop()||homeScreen),dismiss:()=>set(homeScreen),goBack:()=>set(stack.current.pop()||homeScreen)};return <C.Provider value={nav}>{children}</C.Provider>;}export function useAppNavigation(){return React.useContext(C);}`;
+const navigation=process.argv.includes('--real-navigation')?await readFile('app/app-navigation.tsx','utf8'):`import React from 'react';export const homeScreen={tab:'retailers',selected:null,action:null,editing:null,addingRetailer:false,filters:false,adminSection:null,adminMenuOpen:false};const C=React.createContext(null);export function AppNavigation({children}){const [screen,set]=React.useState(globalThis.__mobileUI.initial),stack=React.useRef([]);const nav={screen,navigate:(next,replace)=>{if(!replace)stack.current.push(screen);set({...screen,...next});},back:()=>set(stack.current.pop()||homeScreen),dismiss:()=>set(homeScreen),goBack:()=>set(stack.current.pop()||homeScreen)};return <C.Provider value={nav}>{children}</C.Provider>;}export function useAppNavigation(){return React.useContext(C);}`;
 const auth=`export default function AuthGate({children}){return children;}export function AccountMenu(){const p=globalThis.__mobileUI.profile;return <div className="account-menu"><span><strong>{p.name}</strong><small className="connection-status">Online</small></span></div>;}export function useAccount(){return {profile:globalThis.__mobileUI.profile,scope:'mobile-preview-v3:'+globalThis.__mobileUI.profile.role,testing:false,offline:false,signOut:async()=>{}};}`;
 await build({stdin:{contents:`import {summaryReportFixture} from './tests/fixtures/dsr-summary';import {exportDailyReport} from './lib/settlement-report-export';import {layoutDailyReport} from './lib/settlement-report-layout';globalThis.__qaDsrSample=summaryReportFixture;globalThis.__qaExportDsr=async()=>{const report=summaryReportFixture(),out=await exportDailyReport(report),base64=blob=>new Promise(resolve=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);reader.readAsDataURL(blob);});return {pdf:await base64(out.pdf),pages:await Promise.all(out.pages.map(base64)),report};};import React from 'react';import {createRoot} from 'react-dom/client';import Home from './app/page';import {state,writeBatch,doc as qaDoc,db as qaDb,serverTimestamp as qaStamp} from './tests/firestore-double';globalThis.__qaPostEntry=e=>{const b=writeBatch();b.set(qaDoc(qaDb,'entries',e.id),e);b.update(qaDoc(qaDb,'retailers',e.retailerId),{ledgerUpdatedAt:qaStamp()});return b.commit();};state.userId=globalThis.__mobileUI.profile.uid;import {encodeEntry} from './lib/entry-document';globalThis.__qaStore.entries.splice(0,globalThis.__qaStore.entries.length,...globalThis.__qaStore.entries.map(e=>e.items?{id:e.id,...encodeEntry(e)}:e));import MobileViewport from './app/mobile-viewport';import Login from 'preview-signin';createRoot(document.getElementById('root')).render(<><MobileViewport/>{new URLSearchParams(location.search).get('screen')==='login'?<Login message="" offline={false}/>:<Home/>}</>);`,resolveDir:process.cwd(),loader:'tsx'},bundle:true,outfile:directory+'/app.js',format:'iife',jsx:'automatic',define:{'process.env.NODE_ENV':'"development"'},plugins:[{name:'synthetic-mobile-ui',setup(b){
  b.onResolve({filter:/^preview-signin$/},()=>({path:'login',namespace:'ui'}));

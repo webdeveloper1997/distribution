@@ -1,3 +1,4 @@
+import {adjustmentBalance,type VendorAdjustment} from './vendor-adjustment';
 import {vendorPurchaseEffect,type VendorPurchasePayment} from './vendor-purchase';
 import {validateVendorOpening,vendorOpeningEntryId,type VendorOpening} from './vendor-opening';
 import {hasAdminPermissions} from './account-access';
@@ -32,11 +33,31 @@ export async function vendorTransaction(db:Firestore,uid:string,input:{id:string
   if(vendor.data().openingDate&&input.date<vendor.data().openingDate)throw Error('The transaction date cannot be before this vendor’s opening date.');
   if(!/^\d{4}-\d{2}-\d{2}$/.test(input.date)||input.date<'2026-11-28'||input.date>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Karachi'}).format(new Date()))throw Error('Choose a valid purchase/payment date.');
   const purchase=input.kind==='purchase'?vendorPurchaseEffect(vendor.data().balancePaisa,amount,input.payment):null,balancePaisa=purchase?.balanceAfter??vendor.data().balancePaisa-amount;if(!Number.isSafeInteger(balancePaisa))throw Error('Vendor balance exceeds the money range.');
-  if(input.kind==='purchase')stockOperation(tx,db,uid,input.id,'purchase',products,books,{vendorId:input.vendorId,vendorEntryId:input.id,costPaisa:amount});
+  if(input.kind==='purchase')stockOperation(tx,db,uid,input.id,'purchase',products,books,{vendorId:input.vendorId,vendorEntryId:input.id,costPaisa:amount},new Map(input.items.filter(line=>line.stockLocation==='office').map(line=>[line.productId,line.quantityPieces])));
   const receipt={vendorId:input.vendorId,kind:input.kind,number:documentNumber(input.kind==='purchase'?'purchase':'vendor-payment',input.id,input.date),amount,items:input.items,date:input.date,note:input.note.trim(),payment:paying?'cash':input.payment,account:paying?input.account:'',...(input.payment==='advance'?{advanceAppliedPaisa:purchase!.advanceAppliedPaisa}:{}),balanceAfter:balancePaisa,createdBy:uid,createdAt:serverTimestamp()};
   tx.set(entryRef,receipt);
   tx.update(vendorRef,{balancePaisa,version:vendor.data().version+1,lastEntryId:input.id,updatedBy:uid,updatedAt:serverTimestamp()});
   if(paying){tx.set(doc(db,'cashAccounts',input.account),{balance:increment(-amount),pending:increment(0),operationKind:'vendor',operationId:input.id,updatedBy:uid,updatedAt:serverTimestamp()},{merge:true});tx.set(doc(db,'cashMovements',input.id),{kind:'vendor-payment',from:input.account,amount,date:input.date,note:vendor.data().name+(input.note?' · '+input.note:''),createdBy:uid,createdAt:serverTimestamp()});}
   return receipt;
+ });
+}
+
+export async function adjustVendorBalance(db:Firestore,uid:string,expected:Vendor,input:VendorAdjustment){
+ const balanceAfter=adjustmentBalance(expected.balancePaisa,input,expected.openingDate),note=input.reason.trim();
+ const vendorRef=doc(db,'vendors',expected.id),entryRef=doc(db,'vendorEntries',input.id);
+ await runTransaction(db,async tx=>{
+  const [profile,snapshot,receipt]=await Promise.all([tx.get(doc(db,'users',uid)),tx.get(vendorRef),tx.get(entryRef)]);
+  const actor=profile.data(),current=snapshot.data();
+  if(!actor?.active||!hasAdminPermissions(actor.role))throw Error('Only the admin or accountant can adjust vendor balances.');
+  if(receipt.exists()){
+   const previous=receipt.data();
+   if(previous.kind==='adjustment'&&previous.vendorId===expected.id&&previous.amount===input.amount&&previous.date===input.date&&previous.note===note&&previous.createdBy===uid)return;
+   throw Error('This adjustment reference is already in use.');
+  }
+  if(!current||current.deleted)throw Error('Choose an active vendor.');
+  if(current.version!==expected.version||current.balancePaisa!==expected.balancePaisa)throw Error('The vendor balance changed. Reopen the adjustment to review the new balance.');
+  const stamp=serverTimestamp();
+  tx.set(entryRef,{vendorId:expected.id,kind:'adjustment',amount:input.amount,date:input.date,note,balanceBefore:current.balancePaisa,balanceAfter,createdBy:uid,createdName:actor.name,createdAt:stamp});
+  tx.update(vendorRef,{balancePaisa:balanceAfter,version:current.version+1,lastEntryId:input.id,updatedBy:uid,updatedAt:stamp});
  });
 }

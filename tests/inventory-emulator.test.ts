@@ -10,7 +10,7 @@ import {initializeApp,deleteApp,type FirebaseApp} from 'firebase/app';
 import {initializeAuth,inMemoryPersistence,connectAuthEmulator,signInWithEmailAndPassword} from 'firebase/auth';
 import {initializeFirestore,memoryLocalCache,connectFirestoreEmulator,doc,getDocFromServer,getDocsFromServer,collection,query,where,documentId,orderBy,limit,setDoc,updateDoc,deleteDoc,serverTimestamp,writeBatch,disableNetwork,enableNetwork,type Firestore} from 'firebase/firestore';
 import {seedLocalAccounts,localProject,fields} from '../scripts/seed-local-auth.mjs';
-import {saveInventoryCatalog,saveInventoryProduct,setInventoryFrequentlyUsed,setInventoryVerified} from '../lib/inventory-writes';
+import {saveInventoryCatalog,saveInventoryProduct,setInventoryFrequentlyUsed,setInventoryVerified,setOfficeStock} from '../lib/inventory-writes';
 import {inventoryFields,inventoryView,type InventoryFields} from '../lib/inventory';
 const root=`http://127.0.0.1:18080/v1/projects/${localProject}/databases/(default)/documents`,apps:FirebaseApp[]=[],prefix='inventory-test-'+randomUUID(),productIds:string[]=[],catalogIds:{path:string;id:string}[]=[];
 const accounts=seedLocalAccounts();
@@ -134,4 +134,23 @@ test('ZIC salesperson can query only ZIC views and brands; salesman still reads 
   await assert.rejects(getDocFromServer(doc(hassan.db,'inventoryBrands',admin.p.brandId)),denied);assert.equal((await getDocsFromServer(query(collection(hassan.db,'inventoryBrands'),where(documentId(),'==','zic')))).size,1);await assert.rejects(getDocsFromServer(collection(hassan.db,'inventoryBrands')),denied);await assert.rejects(getDocFromServer(doc(hassan.db,'inventoryProducts',zicId)),denied);
   const all=await getDocsFromServer(collection(sales.db,'inventoryViews'));assert.ok(all.docs.some(d=>d.id===zicId)&&all.docs.some(d=>d.id===admin.id));
  }finally{if(previous)await owner('/inventoryBrands/zic','PATCH',{fields:previous.fields});else await owner('/inventoryBrands/zic','DELETE');}
+});
+
+
+test('Office allocations and transfers conserve stock, retain FIFO/costs, publish safe quantities, and reject stale or unauthorized changes',async()=>{
+ const c=await setup(),created=await saveInventoryProduct(c.db,c.uid,c.id,0,c.p);
+ const moved=await setOfficeStock(c.db,c.uid,c.id,created.version,8);
+ assert.equal(moved.officePieces,8);assert.equal(moved.quantityPieces,24);assert.equal(moved.costPaisa,created.costPaisa);
+ assert.deepEqual(moved.fifo,created.fifo);assert.equal(moved.inventoryVerified,created.inventoryVerified);
+ const published=(await getDocFromServer(doc(c.db,'inventoryViews',c.id))).data()!;
+ assert.equal(published.officePieces,8);assert.equal('costPaisa' in published,false);
+ await assert.rejects(setOfficeStock(c.db,c.uid,c.id,created.version,10),/changed/);
+ await assert.rejects(setOfficeStock(c.db,c.uid,c.id,moved.version,25),/Office pieces/);
+ const transferred=await setOfficeStock(c.db,c.uid,c.id,moved.version,3);assert.equal(transferred.quantityPieces,24);
+ const staff=await client('salesman');
+ await assert.rejects(setOfficeStock(staff.db,staff.uid,c.id,transferred.version,4),denied);
+ const unchanged=await saveInventoryProduct(c.db,c.uid,c.id,transferred.version,{...c.p,name:'Renamed product'});
+ assert.equal(unchanged.officePieces,3);
+ const movement=(await getDocFromServer(doc(c.db,'inventoryMovements',moved.lastMovementId))).data()!;
+ assert.equal(movement.before.quantityPieces,movement.after.quantityPieces);assert.equal(movement.after.officePieces,8);
 });

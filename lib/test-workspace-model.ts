@@ -6,7 +6,7 @@ import {inventoryView,type InventoryProduct} from './inventory';
 import {defaultRouteCatalog} from './route-management';
 import {CASH_ACCOUNTS} from './cash-accounts';
 export type TestLocation={uid:string;run:string};
-export const TEST_COLLECTIONS=['assets','saleReturnDetails','saleReturnLocks','saleReturnCosts','printEvents','financeAccounts','financeEntries','financingImports','expenseCategories','expenses','staffCashAccounts','cashHandovers','settlementReports','users','staffDirectory','accountPresence','retailers','entries','ledgerArchives','settings','cashAccounts','cashMovements','retailerTags','inventoryCategories','inventoryBrands','inventoryProducts','inventoryViews','inventoryMovements','inventoryOperations','saleCosts','vendors','vendorEntries','dailySalesReports','numberCounters','numberRanges','numberClaims'] as const;
+export const TEST_COLLECTIONS=['dsrDayClosures','dsrCashRequests','staffCashTransfers','staffTransferEvents','partyLinks','partyOffsets','assets','saleReturnDetails','saleReturnLocks','saleReturnCosts','printEvents','financeAccounts','financeEntries','financingImports','expenseCategories','expenses','staffCashAccounts','cashHandovers','settlementReports','users','staffDirectory','accountPresence','retailers','entries','ledgerArchives','retailerCreditReviews','settings','cashAccounts','cashMovements','retailerTags','inventoryCategories','inventoryBrands','inventoryProducts','inventoryViews','inventoryMovements','inventoryOperations','saleCosts','vendors','vendorEntries','dailySalesReports','numberCounters','numberRanges','numberClaims'] as const;
 export function testPrefix({uid,run}:TestLocation){
  if(!uid||!run||uid.includes('/')||run.includes('/'))throw Error('Invalid test workspace.');
  return `testWorkspaces/${uid}/runs/${run}`;
@@ -20,7 +20,23 @@ export function testFixtures(uid:string){
  const {id:customerId,...customer}=makeCustomer({name:'Test Customer',phone:''},'test-customer');
  const {id:productId,...productData}=product,{id:_,...view}=inventoryView(product);
  const {uid:__,...user}=profile;
+ const transferFixtures:[string,Record<string,unknown>][]=[
+  ['users/test-hassan',{name:'Hassan',email:'test-hassan@example.test',role:'zic-salesperson',active:true}],
+  ['staffDirectory/test-hassan',{name:'Hassan',role:'zic-salesperson',active:true}],
+  ['users/test-tajammul',{name:'Tajammul',email:'test-tajammul@example.test',role:'salesman',active:true}],
+  ['staffDirectory/test-tajammul',{name:'Tajammul',role:'salesman',active:true}],
+  ['users/test-imran',{name:'Imran',email:'test-imran@example.test',role:'accountant',active:true}],
+  ['staffDirectory/test-imran',{name:'Imran',role:'accountant',active:true}],
+  ['staffCashAccounts/'+uid,{balance:100000,pending:0,handoverReserved:0}],
+  ['staffCashAccounts/test-hassan',{balance:100000,pending:0,handoverReserved:20000}],
+ ];
+ for(const kind of ['staff','cash'] as const){
+  const id='test-incoming-'+kind,eventId=id+'-0000000001',data={senderId:'test-hassan',senderName:'Hassan',recipientId:uid,recipientName:kind==='staff'?'Test Salesperson':'Test Accountant',recipientKind:kind,amount:10000,date,note:'Test handover. Switch to '+(kind==='staff'?'Salesman':'Accountant')+' view to confirm receipt.',status:'pending',version:1,createdBy:'test-hassan',createdAt:stamp,updatedBy:'test-hassan',updatedAt:stamp,lastEventId:eventId,lastActorName:'Hassan',lastReason:''};
+  transferFixtures.push(['staffCashTransfers/'+id,data],['staffTransferEvents/'+eventId,{transferId:id,version:1,action:'submitted',actorId:'test-hassan',actorName:'Hassan',actorRole:'zic-salesperson',reason:'',before:{},after:data,createdAt:stamp}]);
+ }
+
  return [
+  ...transferFixtures,
   ['assets/test-asset',{name:'Test asset',worthPaisa:100000,createdBy:uid,createdAt:date}],
   ['users/'+uid,user],['staffDirectory/'+uid,user],
   ['retailers/'+retailerId,retailer],['retailers/'+customerId,customer],
@@ -37,5 +53,6 @@ export function testFixtures(uid:string){
   ['settings/paymentDetails',{numbers:{}}],
   ['settings/inventoryBillingPolicy',{cutover:stamp}],
   ...CASH_ACCOUNTS.map(account=>['cashAccounts/'+account.id,{balance:account.id==='cash'?10000000:0,pending:0,openingSet:true}]),
+  ['cashMovements/test-opening-cash',{kind:'opening',account:'cash',amount:10000000,date,note:'Test opening cash',createdBy:uid,createdAt:stamp}],
  ] as [string,Record<string,unknown>][];
 }

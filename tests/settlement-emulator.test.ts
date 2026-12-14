@@ -1,7 +1,11 @@
+import {writeStaffTransfer} from '../lib/staff-transfer-writes';
+import {staffTransferQueries} from '../lib/staff-transfer-queries';
+import type {StaffTransfer} from '../lib/staff-transfers';
+import {addDays} from '../lib/ledger';
 import {test,after} from 'node:test';import assert from 'node:assert/strict';import {randomUUID} from 'node:crypto';
 import {initializeApp,deleteApp,type FirebaseApp} from 'firebase/app';import {initializeAuth,inMemoryPersistence,connectAuthEmulator,signInWithEmailAndPassword} from 'firebase/auth';
 import {initializeFirestore,memoryLocalCache,connectFirestoreEmulator,doc,collection,query,where,getDocFromServer,getDocFromCache,getDocsFromServer,setDoc,updateDoc,writeBatch,serverTimestamp,increment,disableNetwork,enableNetwork,setLogLevel,type Firestore} from 'firebase/firestore';
-import {seedLocalAccounts,localProject,fields} from '../scripts/seed-local-auth.mjs';import {appendReceiptAccounts,appendVisitAccounts} from '../lib/cash-account-writes';import {encodeEntry,decodeEntry} from '../lib/entry-document';import {writeExpense,submitStaffExpense,saveExpenseCategory,reviewExpense} from '../lib/expense-writes';import {receiveStaffCash} from '../lib/staff-cash';import {approveEntries,approveDay,approveExpenses,freshBalanceContext,adoptLegacyStaffCash} from '../lib/settlement-writes';import {reportMatches} from '../lib/settlement';import {documentNumber,makeTradeLine} from '../lib/stock-trade';import {saveStockSale} from '../lib/trade-writes';import {today,type Entry} from '../lib/ledger';import {recorderName} from '../lib/document-numbers';import {visitRecoveryId} from '../lib/retailer-visit';import type {AccountProfile} from '../lib/account-access';import type {Expense,Handover} from '../lib/expenses';
+import {seedLocalAccounts,localProject,fields} from '../scripts/seed-local-auth.mjs';import {appendReceiptAccounts,appendVisitAccounts} from '../lib/cash-account-writes';import {encodeEntry,decodeEntry} from '../lib/entry-document';import {writeExpense,submitStaffExpense,saveExpenseCategory,reviewExpense} from '../lib/expense-writes';import {receiveStaffCash,receiveDSRStaffCash} from '../lib/staff-cash';import {approveEntries,approveDay,approveExpenses,freshBalanceContext,adoptLegacyStaffCash} from '../lib/settlement-writes';import {reportMatches} from '../lib/settlement';import {documentNumber,makeTradeLine} from '../lib/stock-trade';import {saveStockSale} from '../lib/trade-writes';import {today,type Entry} from '../lib/ledger';import {recorderName} from '../lib/document-numbers';import {visitRecoveryId} from '../lib/retailer-visit';import type {AccountProfile} from '../lib/account-access';import type {Expense,Handover} from '../lib/expenses';
 const prefix='settlement-test-'+randomUUID(),apps:FirebaseApp[]=[],paths=new Set<string>(),originals=new Map<string,any>(),accounts=seedLocalAccounts(),root=`http://127.0.0.1:18080/v1/projects/${localProject}/databases/(default)/documents`;setLogLevel('silent');
 async function owner(path:string,method='GET',body?:any){const r=await fetch(root+'/'+path,{method,headers:{Authorization:'Bearer owner','Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});if(r.status===404)return null;const data=await r.json();if(!r.ok)throw Error(JSON.stringify(data));return data;}
 async function seed(path:string,data:any){paths.add(path);await owner(path,'PATCH',{fields:fields(data)});}
@@ -81,18 +85,175 @@ test('print activity is immutable, attributed, manager-only for lists and idempo
  const after=await read(admin.db,'retailers/'+id);assert.equal(after.ledgerUpdatedAt,'fixture');
 });
 
+test('salary source correction restores petty cash, charges cash once and retains expense history',async()=>{
+ const {execFile}=await import('node:child_process'),{promisify}=await import('node:util'),exec=promisify(execFile),{admin}=await setup(),id=prefix+'salary-source';
+ await remember('expenseCategories/salaries');await seed('expenseCategories/salaries',{name:'Salaries',active:true,staffAllowed:false});await remember('cashAccounts/petty-cash');await seed('cashAccounts/cash',{balance:20000000,pending:123});await seed('cashAccounts/petty-cash',{balance:10000000,pending:456});
+ const expense:Expense={id,origin:'expenses',date:'2026-12-02',categoryId:'salaries',categoryName:'Salaries',amount:4800000,description:'Tajammul salary',account:'petty-cash',staffId:'',staffName:'',staffVisible:false,status:'approved',version:1,createdBy:admin.profile.uid,createdName:recorderName(admin.profile),createdAt:new Date().toISOString()};
+ paths.add('expenses/'+id);paths.add(`cashMovements/expense-${id}-1-petty-cash`);paths.add(`cashMovements/expense-${id}-2-petty-cash`);paths.add(`cashMovements/expense-${id}-2-cash`);await writeExpense(admin.db,admin.profile,expense,null);
+ const script=new URL('../scripts/correct-salary-paying-account.mjs',import.meta.url).pathname,args=[script,'--emulator','--expense-id',id];await exec(process.execPath,args);assert.equal((await read(admin.db,'expenses/'+id)).account,'petty-cash');await exec(process.execPath,[...args,'--apply']);
+ const after=await read(admin.db,'expenses/'+id);assert.equal(after.account,'cash');assert.equal(after.amount,4800000);assert.equal(after.date,'2026-12-02');assert.equal(after.version,2);assert.equal(after.revisions[0].account,'petty-cash');assert.equal((await read(admin.db,'cashAccounts/petty-cash')).balance,10000000);assert.equal((await read(admin.db,'cashAccounts/cash')).balance,15200000);assert.equal((await read(admin.db,'cashAccounts/cash')).pending,123);assert.equal((await read(admin.db,'cashAccounts/petty-cash')).pending,456);
+ await exec(process.execPath,[...args,'--apply']);assert.equal((await read(admin.db,'cashAccounts/cash')).balance,15200000);assert.equal((await read(admin.db,'expenses/'+id)).version,2);
+});
+
 test('customer openings are one-time, signalled, audited and do not move bank money or enter DSR',async()=>{
  const {makeCustomer}=await import('../lib/customers'),{setCustomerOpeningBalance}=await import('../lib/customer-opening-writes'),{ledger}=await import('../lib/ledger'),{admin}=await setup(),accountant=await client('accountant'),customerId=prefix+'opening-customer',customer=makeCustomer({name:'Opening customer fixture',phone:''},customerId),{id:_,...data}=customer;paths.add('retailers/'+customerId);await setDoc(doc(admin.db,'retailers',customerId),data);
- const bankBefore=(await read(admin.db,'cashAccounts/albaraka-ct')).balance;await setCustomerOpeningBalance(accountant.db,accountant.profile,customer,17500000);const after=await read(admin.db,'retailers/'+customerId);assert.deepEqual(after.opening,[17500000,0,0,0]);assert.equal(after.customerOpening.createdName,accountant.profile.name);assert.equal(after.customerOpening.amountPaisa,17500000);assert.equal(after.customerOpening.date,customer.asOf);assert.ok(after.ledgerUpdatedAt);assert.equal((await read(admin.db,'cashAccounts/albaraka-ct')).balance,bankBefore);
- const {cashCustody,...payment}={...receipt(admin,customerId,'albaraka-ct',10000000),status:'approved' as const,customerBalanceBefore:17500000,customerBalanceAfter:7500000};await post(admin,payment);assert.equal((await read(admin.db,'cashAccounts/albaraka-ct')).balance,bankBefore+10000000);assert.equal(ledger({...after,id:customerId},[payment],today()).balance,7500000);await setCustomerOpeningBalance(accountant.db,accountant.profile,customer,17500000);assert.equal((await read(admin.db,'cashAccounts/albaraka-ct')).balance,bankBefore+10000000);await assert.rejects(setCustomerOpeningBalance(admin.db,admin.profile,customer,17500001),/already recorded/);await assert.rejects(updateDoc(doc(admin.db,'retailers',customerId),{opening:[1,0,0,0],ledgerUpdatedAt:serverTimestamp()}),denied);await assert.rejects(approveEntries(admin.db,admin.profile.uid,[payment]),/Only retailer transactions/);
+ const bankBefore=(await read(admin.db,'cashAccounts/albaraka-ct')).balance;await setCustomerOpeningBalance(accountant.db,accountant.profile,customer,17447000);const after=await read(admin.db,'retailers/'+customerId);assert.deepEqual(after.opening,[17447000,0,0,0]);assert.equal(after.customerOpening.createdName,accountant.profile.name);assert.equal(after.customerOpening.amountPaisa,17447000);assert.equal(after.customerOpening.date,customer.asOf);assert.ok(after.ledgerUpdatedAt);assert.equal((await read(admin.db,'cashAccounts/albaraka-ct')).balance,bankBefore);
+ const {cashCustody,...payment}={...receipt(admin,customerId,'albaraka-ct',10000000),status:'approved' as const,customerBalanceBefore:17447000,customerBalanceAfter:7447000};await post(admin,payment);assert.equal((await read(admin.db,'cashAccounts/albaraka-ct')).balance,bankBefore+10000000);assert.equal(ledger({...after,id:customerId},[payment],today()).balance,7447000);await setCustomerOpeningBalance(accountant.db,accountant.profile,customer,17447000);assert.equal((await read(admin.db,'cashAccounts/albaraka-ct')).balance,bankBefore+10000000);await assert.rejects(setCustomerOpeningBalance(admin.db,admin.profile,customer,17447001),/already recorded/);await assert.rejects(updateDoc(doc(admin.db,'retailers',customerId),{opening:[1,0,0,0],ledgerUpdatedAt:serverTimestamp()}),denied);await assert.rejects(approveEntries(admin.db,admin.profile.uid,[payment]),/Only retailer transactions/);
 });
 
 test('customer opening creation validates attribution and staff cannot set or spoof balances',async()=>{
  const {makeCustomer}=await import('../lib/customers'),{customerOpeningRecord}=await import('../lib/customer-opening'),{setCustomerOpeningBalance}=await import('../lib/customer-opening-writes'),{admin,sales,other}=await setup();
- const id=prefix+'create-opening',c=makeCustomer({name:'Opening on creation',phone:'',openingAmount:'175000'},id),{id:_,...data}=c;paths.add('retailers/'+id);await setDoc(doc(admin.db,'retailers',id),{...data,customerOpening:customerOpeningRecord(admin.profile,17500000,c.asOf,serverTimestamp()),ledgerUpdatedAt:serverTimestamp()});assert.equal((await read(admin.db,'retailers/'+id)).opening[0],17500000);
+ const id=prefix+'create-opening',c=makeCustomer({name:'Opening on creation',phone:'',openingAmount:'174470'},id),{id:_,...data}=c;paths.add('retailers/'+id);await setDoc(doc(admin.db,'retailers',id),{...data,customerOpening:customerOpeningRecord(admin.profile,17447000,c.asOf,serverTimestamp()),ledgerUpdatedAt:serverTimestamp()});assert.equal((await read(admin.db,'retailers/'+id)).opening[0],17447000);
  const zeroId=prefix+'zero-opening',{id:__,...zero}=makeCustomer({name:'Zero opening',phone:''},zeroId);paths.add('retailers/'+zeroId);await setDoc(doc(admin.db,'retailers',zeroId),zero);
  for(const actor of [sales,other]){await assert.rejects(setCustomerOpeningBalance(actor.db,actor.profile,{...zero,id:zeroId},100),/Only admin and accountant/);await assert.rejects(updateDoc(doc(actor.db,'retailers',zeroId),{opening:[100,0,0,0],customerOpening:customerOpeningRecord(actor.profile,100,zero.asOf,serverTimestamp()),ledgerUpdatedAt:serverTimestamp()}),denied);}
  await assert.rejects(updateDoc(doc(admin.db,'retailers',zeroId),{opening:[100,0,0,0],customerOpening:{...customerOpeningRecord(admin.profile,100,zero.asOf,serverTimestamp()),createdName:'Spoof'},ledgerUpdatedAt:serverTimestamp()}),denied);await assert.rejects(updateDoc(doc(admin.db,'retailers',zeroId),{opening:[100,0,0,0],customerOpening:customerOpeningRecord(admin.profile,100,zero.asOf,serverTimestamp()),asOf:today(),ledgerUpdatedAt:serverTimestamp()}),denied);
  const original=await read(admin.db,'retailers/'+zeroId);await updateDoc(doc(admin.db,'retailers',zeroId),{ledgerUpdatedAt:serverTimestamp()});await assert.rejects(setCustomerOpeningBalance(admin.db,admin.profile,{...original,id:zeroId},100),/Customer changed/);await assert.rejects(updateDoc(doc(admin.db,'retailers',zeroId),{opening:[100,0,0,0],customerOpening:customerOpeningRecord(admin.profile,100,zero.asOf,serverTimestamp())}),denied);
 });
 
+test('mistaken vendor reclassification preserves opening history and never writes bank balances',async()=>{
+ const {execFile}=await import('node:child_process'),{promisify}=await import('node:util'),exec=promisify(execFile),{saveVendor}=await import('../lib/vendor-writes'),{makeCustomer}=await import('../lib/customers'),{admin}=await setup(),vendorId=prefix+'reclass-vendor',customerId=prefix+'reclass-customer',openingId='0000000000000-opening-'+vendorId,auditId='customer-reclassification-'+vendorId;
+ paths.add('vendors/'+vendorId);paths.add('retailers/'+customerId);paths.add('vendorEntries/'+openingId);paths.add('vendorEntries/'+auditId);await saveVendor(admin.db,admin.profile.uid,vendorId,{name:'Shahid Taxx Oil distributor Narowal',contacts:[],opening:{amountPaisa:17447000,date:'2026-11-28'}},0);const {id:_,...customer}=makeCustomer({name:'Shahid Taxx Oil Distributor Narowal',phone:''},customerId);await setDoc(doc(admin.db,'retailers',customerId),customer);
+ const bankBefore=await read(admin.db,'cashAccounts/albaraka-ct'),script=new URL('../scripts/reclassify-shahid-customer.mjs',import.meta.url).pathname,args=[script,'--emulator','--vendor-id',vendorId,'--customer-id',customerId];await exec(process.execPath,args);assert.equal((await read(admin.db,'vendors/'+vendorId)).balancePaisa,17447000);await exec(process.execPath,[...args,'--apply']);assert.equal((await read(admin.db,'vendors/'+vendorId)).deleted,true);assert.equal((await read(admin.db,'vendors/'+vendorId)).balancePaisa,0);assert.equal((await read(admin.db,'retailers/'+customerId)).opening[0],17447000);assert.equal((await read(admin.db,'vendorEntries/'+openingId)).amount,17447000);assert.equal((await read(admin.db,'vendorEntries/'+auditId)).amount,-17447000);assert.deepEqual(await read(admin.db,'cashAccounts/albaraka-ct'),bankBefore);await exec(process.execPath,[...args,'--apply']);assert.equal((await read(admin.db,'vendors/'+vendorId)).version,2);assert.deepEqual(await read(admin.db,'cashAccounts/albaraka-ct'),bankBefore);
+});
+
+test('confirmed Shahid receipt credits first Albaraka once and uses a unique claimed recovery number',async()=>{
+ const {execFile}=await import('node:child_process'),{promisify}=await import('node:util'),{createHash}=await import('node:crypto'),exec=promisify(execFile),{makeCustomer}=await import('../lib/customers'),{customerOpeningRecord}=await import('../lib/customer-opening'),{ledger}=await import('../lib/ledger'),{admin}=await setup(),customerId=prefix+'receipt-customer',entryId='shahid-recovery-'+customerId+'-20261203',rangeId='shahid-recovery-range-'+createHash('sha256').update(customerId).digest('hex').slice(0,24),{id:_,...customer}=makeCustomer({name:'Shahid Taxx Oil Distributor Narowal',phone:'',openingAmount:'174470'},customerId);
+ await remember('numberCounters/recovery');const oldCounter=await owner('numberCounters/recovery'),sequence=Number(oldCounter?.fields.next?.integerValue??1000),number='REC-'+String(sequence).padStart(6,'0');for(const path of ['retailers/'+customerId,'entries/'+entryId,'numberRanges/'+rangeId,'numberClaims/'+number])paths.add(path);await setDoc(doc(admin.db,'retailers',customerId),{...customer,customerOpening:customerOpeningRecord(admin.profile,17447000,customer.asOf,serverTimestamp()),ledgerUpdatedAt:serverTimestamp()});
+ const before=await read(admin.db,'cashAccounts/albaraka-ct'),script=new URL('../scripts/record-shahid-receipt.mjs',import.meta.url).pathname,args=[script,'--emulator','--customer-id',customerId];await exec(process.execPath,args);assert.deepEqual(await read(admin.db,'cashAccounts/albaraka-ct'),before);await exec(process.execPath,[...args,'--apply']);const entry={...await read(admin.db,'entries/'+entryId),id:entryId} as Entry;assert.equal(entry.paymentAccount,'albaraka-ct');assert.equal(entry.amount,10000000);assert.equal(entry.status,'approved');assert.equal(entry.date,'2026-12-03');assert.equal(entry.number,number);assert.equal((await read(admin.db,'numberClaims/'+number)).entryId,entryId);assert.equal((await read(admin.db,'cashAccounts/albaraka-ct')).balance,before.balance+10000000);assert.equal(ledger({...customer,id:customerId},[entry],today()).balance,7447000);const counterAfter=await read(admin.db,'numberCounters/recovery');assert.equal(counterAfter.next,sequence+500);await exec(process.execPath,[...args,'--apply']);assert.equal((await read(admin.db,'cashAccounts/albaraka-ct')).balance,before.balance+10000000);assert.deepEqual(await read(admin.db,'numberCounters/recovery'),counterAfter);
+});
+
+test('received staff-to-staff cash clears the sender DSR without a zero receipt and ignores next-day collections',async()=>{
+ for(const role of ['admin','accountant']){
+  const {admin,sales,other,id}=await setup(),manager=role==='admin'?admin:await client(role),date=addDays(today(),-1);
+  await remember('settlementReports/'+date);
+  await owner('retailers/'+id,'PATCH',{fields:fields({name:'Transfer DSR fixture',area:'',phone:'',location:'',opening:[0,0,0,0],asOf:date,ledgerUpdatedAt:'fixture'})});
+  for(const staff of [sales,other])await owner('staffCashAccounts/'+staff.profile.uid,'PATCH',{fields:fields({balance:0,pending:0})});
+  const entry={...receipt(other,id,'cash',1850000),date};await post(other,entry);
+  const transferId=prefix+randomUUID(),input={recipientId:sales.profile.uid,recipientName:sales.profile.name,recipientKind:'staff' as const,amount:1850000,date,note:''};
+  paths.add('staffCashTransfers/'+transferId);for(const version of ['0000000001','0000000002'])paths.add('staffTransferEvents/'+transferId+'-'+version);
+  await writeStaffTransfer(other.db,other.profile,transferId,null,'save',input);
+  await assert.rejects(approveDay(manager.db,manager.profile,date,[entry],[],[]),/actual cash handover/);
+  const transfer={...await read(admin.db,'staffCashTransfers/'+transferId),id:transferId} as StaffTransfer;
+  await writeStaffTransfer(sales.db,sales.profile,transferId,transfer,'receive');
+  for(const who of [other,sales,manager]){const pages=await Promise.all(staffTransferQueries(who.db,who.profile.uid,who===manager,30).map(getDocsFromServer));assert.ok(pages.some(page=>page.docs.some(d=>d.id===transferId)));}
+  const later={...receipt(other,id,'cash',2500000),date:today()};await post(other,later);
+  const cashBefore=(await read(admin.db,'cashAccounts/cash')).balance,h={...handover(manager,sales.profile,1850000),date};await receiveStaffCash(manager.db,manager.profile.uid,h);
+  const handovers=[await read(admin.db,'cashHandovers/'+h.id)];await approveDay(manager.db,manager.profile,date,[entry],[],handovers);
+  const current=await read(admin.db,'entries/'+entry.id),wallet=await read(admin.db,'staffCashAccounts/'+other.profile.uid);
+  assert.equal(current.status,'approved');assert.equal(wallet.balance,0);assert.equal(wallet.pending,2500000);assert.equal((await read(admin.db,'staffCashAccounts/'+sales.profile.uid)).balance,0);
+  assert.equal((await read(admin.db,'cashAccounts/cash')).balance,cashBefore+1850000);
+  assert.equal(reportMatches(await read(admin.db,'settlementReports/'+date),[current],[],handovers),true);
+ }
+});
+
+test('DSR saving cannot allocate next-day staff cash to an earlier date, including old drafts and concurrent receipts',async()=>{
+ for(const role of ['admin','accountant']){
+  const {admin,sales,other,id,food}=await setup(),manager=role==='admin'?admin:await client(role),first=addDays(today(),-2),second=addDays(today(),-1);
+  for(const staff of [sales,other])await owner('staffCashAccounts/'+staff.profile.uid,'PATCH',{fields:fields({balance:0,pending:0})});
+  await owner('retailers/'+id,'PATCH',{fields:fields({name:'Two-date cash fixture',area:'',phone:'',location:'',opening:[0,0,0,0],asOf:first,ledgerUpdatedAt:'fixture'})});
+  const early={...receipt(sales,id,'cash',8750000),date:first},fromHassan={...receipt(other,id,'cash',1850000),date:second};
+  await post(sales,early);await post(other,fromHassan);
+  const transferId=prefix+randomUUID(),input={recipientId:sales.profile.uid,recipientName:sales.profile.name,recipientKind:'staff' as const,amount:1850000,date:second,note:''};
+  paths.add('staffCashTransfers/'+transferId);for(const v of ['0000000001','0000000002'])paths.add('staffTransferEvents/'+transferId+'-'+v);
+  await writeStaffTransfer(other.db,other.profile,transferId,null,'save',input);
+  await writeStaffTransfer(sales.db,sales.profile,transferId,{...await read(admin.db,'staffCashTransfers/'+transferId),id:transferId} as StaffTransfer,'receive');
+  const earlyExpense={...expense(manager,food),date:first,account:'staff' as const,staffId:sales.profile.uid,staffName:sales.profile.name,staffVisible:true,status:'approved' as const,amount:227000};
+  await writeExpense(manager.db,manager.profile,earlyExpense,null);await approveEntries(manager.db,manager.profile.uid,[early]);
+  assert.equal((await read(admin.db,'staffCashAccounts/'+sales.profile.uid)).balance,10373000);
+  const cashBefore=(await read(admin.db,'cashAccounts/cash')).balance,bad={...handover(manager,sales.profile,10373000,'Old draft with all-date cash'),date:first};
+  await assert.rejects(receiveDSRStaffCash(manager.db,manager.profile.uid,bad),/Only Rs 85,230/);
+  assert.equal(await read(admin.db,'cashHandovers/'+bad.id),null);assert.equal((await read(admin.db,'cashAccounts/cash')).balance,cashBefore);
+  const firstReceipt={...handover(manager,sales.profile,8523000),date:first};
+  await receiveDSRStaffCash(manager.db,manager.profile.uid,firstReceipt);await receiveDSRStaffCash(manager.db,manager.profile.uid,firstReceipt);
+  assert.equal((await read(admin.db,'staffCashAccounts/'+sales.profile.uid)).balance,1850000);
+  assert.equal((await read(admin.db,'cashAccounts/cash')).balance,cashBefore+8523000);
+  const late={...receipt(sales,id,'cash',4130000),date:second};await post(sales,late);
+  const laterExpense={...expense(manager,food),date:second,account:'staff' as const,staffId:sales.profile.uid,staffName:sales.profile.name,staffVisible:true,status:'approved' as const,amount:660000};
+  await writeExpense(manager.db,manager.profile,laterExpense,null);await approveEntries(manager.db,manager.profile.uid,[late]);
+  const candidates=[{...handover(manager,sales.profile,5320000),date:second},{...handover(manager,sales.profile,5320000),date:second}];
+  const results=await Promise.allSettled(candidates.map(h=>receiveDSRStaffCash(manager.db,manager.profile.uid,h)));
+  assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
+  assert.equal((await read(admin.db,'staffCashAccounts/'+sales.profile.uid)).balance,0);
+  assert.equal((await read(admin.db,'cashAccounts/cash')).balance,cashBefore+13843000);
+ }
+});
+
+test('one-time DSR date correction preserves originals, approvals and all wallets and is idempotent',async()=>{
+ const {execFile}=await import('node:child_process'),{promisify}=await import('node:util'),exec=promisify(execFile),fixture=prefix+'date-correction',staffId=fixture+'-tajammul',hassanId=fixture+'-hassan',adminId=fixture+'-admin',ids=[fixture+'-early',fixture+'-late'],dates=['2026-12-12','2026-12-13'],amounts=[10373000,3470000],corrected=[8523000,5320000],transferId=fixture+'-transfer',marker=fixture+'-dsr-tajammul-date-allocation-20261212-20261213';
+ await seed('users/'+adminId,{active:true,role:'admin',name:'Fixture owner'});await seed('staffCashAccounts/'+staffId,{balance:32100,pending:45600});await seed('staffCashAccounts/'+hassanId,{balance:0,pending:2500000});
+ await seed('staffCashTransfers/'+transferId,{senderId:hassanId,recipientId:staffId,recipientKind:'staff',date:dates[1],amount:1850000,status:'received',receivedBy:staffId,receivedAmount:1850000});
+ for(let i=0;i<2;i++){
+  await seed('cashHandovers/'+ids[i],{date:dates[i],staffId,staffName:'Tajammul',amount:amounts[i],note:'Original receipt note',createdBy:adminId,createdName:'Muhammad',createdAt:'2026-12-14T02:00:00Z'});
+  await seed('cashMovements/handover-'+ids[i],{kind:'staff-handover',account:'cash',handoverId:ids[i],amount:amounts[i],date:dates[i],note:'Tajammul · Original receipt note',createdBy:adminId,createdAt:'2026-12-14T02:00:00Z'});
+  await remember('settlementReports/'+dates[i]);await owner('settlementReports/'+dates[i],'PATCH',{fields:fields({date:dates[i],entryVersions:{fixture:'original-entry-version'},expenseVersions:{fixture:'original-expense-version'},handoverIds:[ids[i]],approvedBy:adminId,approvedName:'Muhammad',approvedAt:'2026-12-14T02:00:00Z',version:3})});
+ }
+ paths.add('maintenanceCorrections/'+marker);
+ const rawBefore=await Promise.all([...ids.map(id=>'cashHandovers/'+id),...ids.map(id=>'cashMovements/handover-'+id),...dates.map(date=>'settlementReports/'+date)].map(path=>owner(path))),walletPaths=['cashAccounts/cash','cashAccounts/petty-cash','staffCashAccounts/'+staffId,'staffCashAccounts/'+hassanId],walletsBefore=await Promise.all(walletPaths.map(path=>owner(path)));
+ const script=new URL('../scripts/correct-dsr-handover-dates.mjs',import.meta.url).pathname,args=[script,'--emulator','--fixture-prefix',fixture];
+ await exec(process.execPath,args);for(let i=0;i<2;i++)assert.equal((await read((await client()).db,'cashHandovers/'+ids[i])).amount,amounts[i]);
+ await exec(process.execPath,[...args,'--apply']);
+ for(let i=0;i<2;i++){
+  const h=await owner('cashHandovers/'+ids[i]),m=await owner('cashMovements/handover-'+ids[i]),r=await owner('settlementReports/'+dates[i]);
+  assert.equal(Number(h.fields.amount.integerValue),corrected[i]);assert.equal(Number(m.fields.amount.integerValue),corrected[i]);assert.equal(Number(h.fields.originalAmountPaisa.integerValue),amounts[i]);
+  assert.deepEqual(h.fields.createdAt,rawBefore[i].fields.createdAt);assert.deepEqual(h.fields.createdBy,rawBefore[i].fields.createdBy);assert.deepEqual(r.fields.entryVersions,rawBefore[4+i].fields.entryVersions);assert.deepEqual(r.fields.expenseVersions,rawBefore[4+i].fields.expenseVersions);assert.deepEqual(r.fields.approvedAt,rawBefore[4+i].fields.approvedAt);assert.equal(Number(r.fields.version.integerValue),4);
+ }
+ const audit=await owner('maintenanceCorrections/'+marker);assert.deepEqual(JSON.parse(audit.fields.originalDocumentsJson.stringValue),rawBefore);assert.ok(audit.fields.createdAt.timestampValue);
+ for(let i=0;i<walletPaths.length;i++)assert.deepEqual((await owner(walletPaths[i])).fields,walletsBefore[i]?.fields);
+ const first=await owner('cashHandovers/'+ids[0]);await exec(process.execPath,[...args,'--apply']);assert.deepEqual((await owner('cashHandovers/'+ids[0])).fields,first.fields);assert.equal(Number((await owner('settlementReports/'+dates[0])).fields.version.integerValue),4);
+});
+
+test('DSR verifies fixed net cash and opens the report before manager receipt, which posts once',async()=>{
+ const {answerDSRCash}=await import('../lib/dsr-cash-requests');
+ const {admin,sales,id,food}=await setup(),accountant=await client('accountant'),date=addDays(today(),-5),entry={...receipt(sales,id,'cash',1850000),date};
+ await remember('settlementReports/'+date);await owner('staffCashAccounts/'+sales.profile.uid,'PATCH',{fields:fields({balance:0,pending:0})});
+ const savedReport=await read(admin.db,'settlementReports/'+date),version=(savedReport?.version??0)+1;
+ const requestId=date+'-'+version+'-'+sales.profile.uid,receiptId='dsr-cash-'+requestId;
+ for(const path of ['dsrCashRequests/'+requestId,'cashHandovers/'+receiptId,'cashMovements/handover-'+receiptId])paths.add(path);
+ await owner('retailers/'+id,'PATCH',{fields:fields({name:'Receipt confirmation fixture',opening:[0,0,0,0],asOf:date,ledgerUpdatedAt:'fixture'})});
+ await post(sales,entry);
+ const pendingExpense={...expense(sales,food),amount:50000,date};await submitStaffExpense(sales.db,sales.profile,pendingExpense);
+ await approveExpenses(admin.db,admin.profile.uid,[pendingExpense]);const approvedExpense=await read(admin.db,'expenses/'+pendingExpense.id);
+ const cashBefore=(await read(admin.db,'cashAccounts/cash')).balance;
+ const cash=[{staffId:sales.profile.uid,staffName:sales.profile.name,amount:1800000}];
+ await assert.rejects(approveDay(admin.db,admin.profile,date,[entry],[approvedExpense],[],undefined,[{...cash[0],amount:1850000}]),/Cash for this date changed/);
+ await approveDay(admin.db,admin.profile,date,[entry],[approvedExpense],[],undefined,cash);
+ const request=await read(accountant.db,'dsrCashRequests/'+requestId),approved=await read(admin.db,'entries/'+entry.id),report=await read(admin.db,'settlementReports/'+date);
+ assert.equal(approved.status,'approved');assert.equal(request.status,'pending');assert.equal(request.amount,1800000);
+ assert.equal((await read(admin.db,'cashAccounts/cash')).balance,cashBefore);assert.equal((await read(admin.db,'staffCashAccounts/'+sales.profile.uid)).balance,1800000);
+ assert.equal(reportMatches(report,[approved],[approvedExpense],[]),true);
+ await assert.rejects(getDocFromServer(doc(sales.db,'dsrCashRequests',requestId)),denied);
+ await assert.rejects(updateDoc(doc(accountant.db,'dsrCashRequests',requestId),{amount:1}),denied);
+ await answerDSRCash(accountant.db,accountant.profile,request,false);
+ const declined=await read(admin.db,'dsrCashRequests/'+requestId);assert.equal(declined.status,'not-received');
+ assert.equal((await read(admin.db,'cashAccounts/cash')).balance,cashBefore);
+ const attempts=await Promise.allSettled([answerDSRCash(accountant.db,accountant.profile,declined,true),answerDSRCash(admin.db,admin.profile,declined,true)]);
+ if(attempts.every(attempt=>attempt.status==='rejected'))throw new AggregateError(attempts.map(attempt=>attempt.status==='rejected'?attempt.reason:null),'Both receipt attempts failed.');
+ await answerDSRCash(accountant.db,accountant.profile,declined,true);
+ const received=await read(admin.db,'dsrCashRequests/'+requestId),handover=await read(admin.db,'cashHandovers/'+receiptId);
+ assert.equal(received.status,'received');assert.equal(handover.amount,1800000);assert.equal(received.receivedBy,handover.createdBy);
+ assert.equal((await read(admin.db,'cashAccounts/cash')).balance,cashBefore+1800000);assert.equal((await read(admin.db,'staffCashAccounts/'+sales.profile.uid)).balance,0);
+ assert.equal(reportMatches(report,[approved],[approvedExpense],[handover]),true);
+});
+
+test('Tajammul can notify both reviewers once per day and close again after a late entry',async()=>{
+ const {closeStaffDay,dayCloseSignature}=await import('../lib/dsr-day-close');
+ const {admin,sales,other,id}=await setup(),accountant=await client('accountant'),date=today(),path='dsrDayClosures/'+date;
+ await remember(path);
+ await owner(path,'DELETE');
+ const entry=receipt(sales,id),signature=dayCloseSignature(date,sales.profile.uid,[entry],[]);
+ await closeStaffDay(sales.db,sales.profile,date,signature);
+ assert.equal((await read(accountant.db,path)).staffName,'Tajammul');
+ const first=await read(admin.db,path);
+ assert.equal(first.version,1);
+ assert.equal((await getDocsFromServer(collection(accountant.db,'dsrDayClosures'))).size>=1,true);
+ await assert.rejects(getDocsFromServer(collection(sales.db,'dsrDayClosures')),denied);
+ await assert.rejects(updateDoc(doc(other.db,'dsrDayClosures',date),{version:2}),denied);
+ await assert.rejects(updateDoc(doc(admin.db,'dsrDayClosures',date),{version:2}),denied);
+ await closeStaffDay(sales.db,sales.profile,date,signature);
+ assert.equal((await read(admin.db,path)).version,1);
+ assert.equal(dayCloseSignature(date,sales.profile.uid,[{...entry,status:'approved'}],[]),signature);
+ const changed=dayCloseSignature(date,sales.profile.uid,[entry,receipt(sales,id)],[]);
+ assert.notEqual(changed,signature);
+ await closeStaffDay(sales.db,sales.profile,date,changed);
+ assert.equal((await read(accountant.db,path)).version,2);
+});

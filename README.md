@@ -4,7 +4,7 @@ Mobile distribution and accounting app built with Next.js, Firebase Authenticati
 
 ## Local setup
 
-Install Node.js 22 or newer and Java 21 for the Firebase emulators. From the repository root run:
+Install Node.js 24 and Java 21 for the Firebase emulators. From the repository root run:
 
 ```sh
 cp lib/firebase-config.example.json lib/firebase-config.json
@@ -12,14 +12,19 @@ npm ci
 npm run dev:local
 ```
 
-The local server prints the emulator sign-in details. For a production build, supply the intended Firebase project's web client configuration in the ignored `lib/firebase-config.json`. Use Firebase CLI authentication separately for deployment.
+The local server prints the emulator sign-in details. The application lives in `app/`, accounting logic and database access in `lib/`, and checks in `tests/`. Private records, production web configuration, backups and one-time corrections are kept outside this repository.
 
 ## Checks and deployment
 
-- `npm test` runs the unit and regression tests.
+- `npm test` runs the unit and regression checks.
 - `npm run typecheck` checks TypeScript.
 - `npm run test:auth` checks access and accounting against local emulators.
-- `npm run build` exports the app to `out/` and prepares its service worker and Firestore rules.
-- To release a tested build, run `npx firebase deploy --only hosting,firestore:rules --project YOUR_PROJECT_ID` with an authorized Firebase account.
+- `npm run build` exports the app to `out/` and generates its service worker and deployable Firestore rules.
 
-The application lives in `app/`, accounting logic and database access in `lib/`, and tests in `tests/`. Private financial records, production configuration, local backups and one-time financial corrections stay outside this public repository.
+Push changes to `dev`, then merge and push `main`. The Firebase CI/CD workflow checks pushes and pull requests targeting `main`. A successful push to `main` automatically publishes the matching Firestore rules and Firebase Hosting build. The workflow verifies that Hosting serves the build it released.
+
+Production uses the GitHub repository secret `FIREBASE_WEB_CONFIG` for the Firebase web-client configuration. The `production` environment supplies `FIREBASE_WIF_PROVIDER` and `FIREBASE_DEPLOY_SERVICE_ACCOUNT`. Google Cloud Workload Identity Federation grants short-lived credentials to the production workflow on `main`.
+
+## Retailer credit review
+
+Credit sales are due one calendar month after the sale date. All signed-in roles can view Good, Medium and Bad counts in Analytics and use those tags in retailer filters. Admins can refresh grades on demand and view the score and reasoning under **Settings → Retailer Credit Review**. The review uses confirmed Firestore transactions and saves an admin-only audit record.

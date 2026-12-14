@@ -1,6 +1,6 @@
 import {test,after} from 'node:test';import assert from 'node:assert/strict';import {randomUUID} from 'node:crypto';
 import {initializeApp,deleteApp,type FirebaseApp} from 'firebase/app';import {initializeAuth,inMemoryPersistence,connectAuthEmulator,signInWithEmailAndPassword} from 'firebase/auth';
-import {initializeFirestore,memoryLocalCache,connectFirestoreEmulator,doc,collection,query,where,getDocFromServer,getDocsFromServer,serverTimestamp,setDoc,updateDoc,deleteDoc,type Firestore} from 'firebase/firestore';
+import {initializeFirestore,memoryLocalCache,connectFirestoreEmulator,doc,collection,query,where,getDocFromServer,getDocsFromServer,serverTimestamp,setDoc,updateDoc,deleteDoc,writeBatch,type Firestore} from 'firebase/firestore';
 import {seedLocalAccounts,localProject,fields} from '../scripts/seed-local-auth.mjs';import {createFinance,payFinance,editFinance} from '../lib/financing-writes';import type {FinanceAccount} from '../lib/financing';import {today} from '../lib/ledger';
 const root=`http://127.0.0.1:18080/v1/projects/${localProject}/databases/(default)/documents`,prefix='finance-'+randomUUID(),accounts=seedLocalAccounts(),apps:FirebaseApp[]=[],paths=new Set<string>(),originals=new Map<string,any>();
 async function owner(path:string,method='GET',body?:unknown){const r=await fetch(root+'/'+path,{method,headers:{Authorization:'Bearer owner','Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});if(r.status===404)return null;const data=await r.json();if(!r.ok)throw Error(JSON.stringify(data));return data;}
@@ -31,4 +31,52 @@ test('only admin can create and see assets',async()=>{
   await assert.rejects(setDoc(doc(other.db,path+'-'+role),{...asset,createdBy:other.uid}),denied);
  }
  await assert.rejects(setDoc(doc(admin.db,path+'-invalid'),{...asset,worthPaisa:-1}),denied);
+});
+
+test('accountant offsets linked balances atomically with retries, stale previews, role and edit restrictions',async()=>{
+ const {linkParties,postOffset,previewOffset,linkedKeys}=await import('../lib/party-offset-writes');
+ const {pairId}=await import('../lib/party-offset');
+ const c=await client('accountant'),profile={uid:c.uid,name:'Imran',email:'accountant@example.test',active:true,role:'accountant'} as const;
+ const a={kind:'customer',id:prefix+'-buyer',name:'Demo buyer'} as const,b={kind:'vendor',id:prefix+'-supplier',name:'Demo supplier'} as const,r={kind:'retailer',id:prefix+'-shop',name:'Demo shop'} as const;
+ async function fixture(path:string,data:Record<string,unknown>){paths.add(path);await owner(path,'PATCH',{fields:fields(data)});}
+ const ledger={opening:[50000000,0,0,0],asOf:today(),phone:'',notes:'',location:'',area:'',source:'manual'};
+ await fixture('retailers/'+a.id,{...ledger,name:a.name,accountType:'customer'});
+ await fixture('retailers/'+r.id,{...ledger,name:r.name,opening:[-10000,0,0,0]});
+ await fixture('vendors/'+b.id,{name:b.name,phone:'',contacts:[],balancePaisa:1700000,version:1,deleted:false});
+ for(const peer of [b,r]){
+  paths.add('partyLinks/'+pairId(a,peer));
+  await linkParties(c.db,profile,peer,a);
+  await linkParties(c.db,profile,a,peer);
+  assert.ok((await linkedKeys(c.db,peer)).includes('customer:'+a.id));
+  const prev=await previewOffset(c.db,peer,a),stale=await previewOffset(c.db,a,peer),amount=peer.kind==='vendor'?1700000:10000;
+  for(const path of ['partyOffsets/'+prev.id,'entries/'+prev.id,peer.kind==='vendor'?'vendorEntries/'+prev.id:'entries/'+prev.id+'-peer'])paths.add(path);
+  await assert.rejects(postOffset(c.db,profile,prev,amount+1));
+  await postOffset(c.db,profile,prev,amount);
+  await postOffset(c.db,profile,prev,amount);
+  await assert.rejects(postOffset(c.db,profile,stale,1),/changed/i);
+  const refreshed=await previewOffset(c.db,peer,a);assert.equal(refreshed.one.net,prev.one.net-amount);assert.equal(Math.abs(refreshed.two.net),0);
+  assert.equal(await owner('cashMovements/'+prev.id),null);
+  await assert.rejects(updateDoc(doc(c.db,'entries',prev.id),{amount:1}),denied);
+  const staff=await client('salesman');await assert.rejects(getDocFromServer(doc(staff.db,'partyOffsets',prev.id)),denied);await assert.rejects(linkedKeys(staff.db,peer),denied);
+ }
+});
+
+test('vendor adjustments require a reason and post once with an atomic balance change',async()=>{
+ const {adjustVendorBalance}=await import('../lib/vendor-writes'),c=await client('accountant'),id=prefix+'-adjustable';
+ const path='vendors/'+id;paths.add(path);const vendor={id,name:'Fixture supplier',phone:'',contacts:[],version:1,balancePaisa:80000,deleted:false};
+ await owner(path,'PATCH',{fields:fields(vendor)});
+ const input={id:prefix+'-adjustment',date:today(),amount:-90000,reason:'Supplier balance reconciliation'};paths.add('vendorEntries/'+input.id);
+ await assert.rejects(adjustVendorBalance(c.db,c.uid,vendor,{...input,reason:'  '}),/reason/);
+ await adjustVendorBalance(c.db,c.uid,vendor,input);await adjustVendorBalance(c.db,c.uid,vendor,input);
+ const updated=await read(c.db,path),row=await read(c.db,'vendorEntries/'+input.id);
+ assert.equal(updated.version,2);assert.equal(updated.balancePaisa,-10000);assert.equal(row.balanceBefore,80000);assert.equal(row.balanceAfter,-10000);assert.equal(row.note,input.reason);
+ assert.equal(await owner('cashMovements/'+input.id),null);
+ await assert.rejects(adjustVendorBalance(c.db,c.uid,vendor,{...input,id:prefix+'-stale'}),/changed/);
+ await assert.rejects(updateDoc(doc(c.db,'vendorEntries',input.id),{note:'Changed'}),denied);
+ for(const role of ['accountant','salesman']){
+  const actor=role==='accountant'?c:await client(role),batch=writeBatch(actor.db),entryId=prefix+'-invalid-'+role;paths.add('vendorEntries/'+entryId);
+  batch.set(doc(actor.db,'vendorEntries',entryId),{vendorId:id,kind:'adjustment',amount:100,date:today(),note:role==='accountant'?'  ':'Reason',balanceBefore:-10000,balanceAfter:-9900,createdBy:actor.uid,createdName:role==='accountant'?'Imran':'Tajammul',createdAt:serverTimestamp()});
+  batch.update(doc(actor.db,path),{balancePaisa:-9900,lastEntryId:entryId,version:3,updatedBy:actor.uid,updatedAt:serverTimestamp()});
+  await assert.rejects(batch.commit(),denied);
+ }
 });

@@ -163,3 +163,22 @@ test('mixed recovery and cash sale aggregate a shared online account inside the 
  const cash:Entry={...s,id,type:'recovery',items:undefined,amount:30000,paymentAccount:'cash',number:documentNumber('recovery',id,today()),customerBalanceBefore:100000,customerBalanceAfter:70000},online:Entry={...cash,id:splitRecoveryId(id),amount:20000,paymentAccount:'albaraka-ct',number:documentNumber('recovery',splitRecoveryId(id),today()),customerBalanceBefore:70000,customerBalanceAfter:50000};
  await saveStockSale(c.db,c.uid,s,null,await freshBalanceContext(c.db,s),cash,online);assert.equal((await read(c,'cashAccounts/albaraka-ct')).balance,170000);assert.equal((await read(c,'cashAccounts/cash')).balance,10030000);assert.equal((await read(c,'entries/'+s.id)).balanceAfter,50000);
 });
+
+test('cash handover fixtures support recipient confirmations and admin corrections within the isolated run',async()=>{
+ const {writeStaffTransfer}=await import('../lib/staff-transfer-writes');
+ const c=await fixture();
+ const profile=(role:'salesman'|'accountant'|'admin')=>({uid:c.uid,email:'testing@example.test',name:role==='admin'?'Test Admin':role==='accountant'?'Test Accountant':'Test Salesperson',role,active:true as const});
+ await changeTestRole(c.db,c,'salesman');
+ const staff={...await read(c,'staffCashTransfers/test-incoming-staff'),id:'test-incoming-staff'} as import('../lib/staff-transfers').StaffTransfer;
+ await writeStaffTransfer(c.db,profile('salesman'),staff.id,staff,'receive');
+ assert.equal((await read(c,'staffCashAccounts/'+c.uid)).balance,110000);
+ await changeTestRole(c.db,c,'accountant');
+ const cash={...await read(c,'staffCashTransfers/test-incoming-cash'),id:'test-incoming-cash'} as import('../lib/staff-transfers').StaffTransfer;
+ await writeStaffTransfer(c.db,profile('accountant'),cash.id,cash,'receive');
+ assert.equal((await read(c,'cashAccounts/cash')).balance,10010000);
+ await changeTestRole(c.db,c,'admin');
+ const received={...await read(c,'staffCashTransfers/'+cash.id),id:cash.id} as import('../lib/staff-transfers').StaffTransfer;
+ await writeStaffTransfer(c.db,profile('admin'),cash.id,received,'save',{recipientId:c.uid,recipientName:received.recipientName,recipientKind:'cash',amount:15000,date:received.date,note:''},'Test correction');
+ assert.equal((await read(c,'cashAccounts/cash')).balance,10015000);
+ assert.equal((await read(c,'staffCashTransfers/'+cash.id)).receivedAmount,10000);
+});
