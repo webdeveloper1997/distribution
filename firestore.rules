@@ -1326,6 +1326,12 @@ service cloud.firestore {
     return j.createdAt == request.time && offsetLeg(d,j,documentId,d.offsetId)
      && d.createdRole == currentProfile().role;
    }
+   // Evaluate structured corrections before legacy and review paths.
+   allow update: if ('itemsJson' in resource.data) && member() && resource.data.get('returnLockId','') == '' && resource.data.status == request.resource.data.status
+    && resource.data.status != 'cancelled' && (administrator() || (resource.data.status == 'pending' && resource.data.createdBy == request.auth.uid))
+    && structuredCorrectionFields(resource.data,request.resource.data,request.auth.uid)
+    && request.resource.data.date >= get(pathRetailers(resource.data.retailerId)).data.asOf
+    && accountSignaled() && receiptMarked(resource.data,request.resource.data,id) && tradeFields(request.resource.data,id);
    allow create: if 'offsetId' in request.resource.data && administrator() && accountSignaled() && validOffsetLeg(id);
    allow update: if request.resource.data.get('returnLockId','') != resource.data.get('returnLockId','')
     && returnSourceFields(resource.data,request.resource.data) && administrator()
@@ -1342,7 +1348,7 @@ service cloud.firestore {
 
    allow get: if member() && !exists(pathEntries(id));
    // One-way audited custody transition for old, still-pending staff cash only.
-   allow update: if administrator() && resource.data.status == 'pending' && resource.data.get('cashCustody','') == ''
+   allow update: if resource.data.status == 'pending' && resource.data.get('cashCustody','') == '' && administrator()
     && resource.data.type in ['recovery','cash-sale'] && resource.data.get('paymentAccount','') == 'cash' && resource.data.createdRole in ['salesman','zic-salesperson']
     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cashCustody','cashCustodyMigratedBy','cashCustodyMigratedAt'])
     && request.resource.data.cashCustody == 'staff' && request.resource.data.cashCustodyMigratedBy == request.auth.uid && request.resource.data.cashCustodyMigratedAt == request.time
@@ -1364,11 +1370,6 @@ service cloud.firestore {
     && !administrator() && billingFields(request.resource.data)
     && request.resource.data.date >= get(pathRetailers(request.resource.data.retailerId)).data.asOf
     && accountSignaled() && validPayment(request.resource.data) && receiptMarked({},request.resource.data,id) && tradeFields(request.resource.data,id);
-   allow update: if ('itemsJson' in resource.data) && member() && resource.data.get('returnLockId','') == '' && resource.data.status == request.resource.data.status
-    && resource.data.status != 'cancelled' && (administrator() || (resource.data.status == 'pending' && resource.data.createdBy == request.auth.uid))
-    && structuredCorrectionFields(resource.data,request.resource.data,request.auth.uid)
-    && request.resource.data.date >= get(pathRetailers(resource.data.retailerId)).data.asOf
-    && accountSignaled() && receiptMarked(resource.data,request.resource.data,id) && tradeFields(request.resource.data,id);
    // Corrections preserve account/type/creation time and append the exact previous values.
    allow update: if !('offsetId' in resource.data) && !('itemsJson' in resource.data) && !('itemsJson' in request.resource.data) && member() && accountSignaled() && resource.data.get('status','approved') != 'cancelled' && (administrator() || (resource.data.get('status','approved') == 'pending' && resource.data.createdBy == request.auth.uid && resource.data.type in ['recovery','sale','cash-sale'])) && resource.data.type in ['recovery','sale','cash-sale','adjustment']
     && legacyCorrectionFields(resource.data,request.resource.data,request.auth.uid)
@@ -2354,6 +2355,12 @@ service cloud.firestore {
     return j.createdAt == request.time && offsetLeg(d,j,documentId,d.offsetId)
      && d.createdRole == currentProfile().role;
    }
+   // Evaluate structured corrections before legacy and review paths.
+   allow update: if (('itemsJson' in resource.data) && member() && resource.data.get('returnLockId','') == '' && resource.data.status == request.resource.data.status
+    && resource.data.status != 'cancelled' && (administrator() || (resource.data.status == 'pending' && resource.data.createdBy == request.auth.uid))
+    && structuredCorrectionFields(resource.data,request.resource.data,request.auth.uid)
+    && request.resource.data.date >= get(pathRetailers(resource.data.retailerId)).data.asOf
+    && accountSignaled() && receiptMarked(resource.data,request.resource.data,id) && tradeFields(request.resource.data,id)) && testRunActive();
    allow create: if ('offsetId' in request.resource.data && administrator() && accountSignaled() && validOffsetLeg(id)) && testRunActive();
    allow update: if (request.resource.data.get('returnLockId','') != resource.data.get('returnLockId','')
     && returnSourceFields(resource.data,request.resource.data) && administrator()
@@ -2370,7 +2377,7 @@ service cloud.firestore {
 
    allow get: if (member() && !exists(pathEntries(id))) && testRunActive();
    // One-way audited custody transition for old, still-pending staff cash only.
-   allow update: if (administrator() && resource.data.status == 'pending' && resource.data.get('cashCustody','') == ''
+   allow update: if (resource.data.status == 'pending' && resource.data.get('cashCustody','') == '' && administrator()
     && resource.data.type in ['recovery','cash-sale'] && resource.data.get('paymentAccount','') == 'cash' && resource.data.createdRole in ['salesman','zic-salesperson']
     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cashCustody','cashCustodyMigratedBy','cashCustodyMigratedAt'])
     && request.resource.data.cashCustody == 'staff' && request.resource.data.cashCustodyMigratedBy == request.auth.uid && request.resource.data.cashCustodyMigratedAt == request.time
@@ -2392,11 +2399,6 @@ service cloud.firestore {
     && !administrator() && billingFields(request.resource.data)
     && request.resource.data.date >= get(pathRetailers(request.resource.data.retailerId)).data.asOf
     && accountSignaled() && validPayment(request.resource.data) && receiptMarked({},request.resource.data,id) && tradeFields(request.resource.data,id)) && testRunActive();
-   allow update: if (('itemsJson' in resource.data) && member() && resource.data.get('returnLockId','') == '' && resource.data.status == request.resource.data.status
-    && resource.data.status != 'cancelled' && (administrator() || (resource.data.status == 'pending' && resource.data.createdBy == request.auth.uid))
-    && structuredCorrectionFields(resource.data,request.resource.data,request.auth.uid)
-    && request.resource.data.date >= get(pathRetailers(resource.data.retailerId)).data.asOf
-    && accountSignaled() && receiptMarked(resource.data,request.resource.data,id) && tradeFields(request.resource.data,id)) && testRunActive();
    // Corrections preserve account/type/creation time and append the exact previous values.
    allow update: if (!('offsetId' in resource.data) && !('itemsJson' in resource.data) && !('itemsJson' in request.resource.data) && member() && accountSignaled() && resource.data.get('status','approved') != 'cancelled' && (administrator() || (resource.data.get('status','approved') == 'pending' && resource.data.createdBy == request.auth.uid && resource.data.type in ['recovery','sale','cash-sale'])) && resource.data.type in ['recovery','sale','cash-sale','adjustment']
     && legacyCorrectionFields(resource.data,request.resource.data,request.auth.uid)
