@@ -1511,9 +1511,9 @@ service cloud.firestore {
   }
   function financeEntryFields(d,uid,time) {
    return d.keys().hasOnly(['financeId','kind','date','amount','account','balanceAfter','note','createdBy','createdAt']) && d.financeId is string && d.financeId.size() > 0
-    && d.kind in ['opening','funding','payment','collection'] && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+    && d.kind in ['opening','funding','payment','collection','increase'] && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
     && financeMoney(d.amount) && d.amount > 0 && financeMoney(d.balanceAfter) && d.note is string && d.note.size() <= 1000
-    && (d.kind == 'opening' ? d.account == '' : cashId(d.account)) && d.createdBy == uid && d.createdAt == time;
+    && (d.account == '' ? d.kind in ['opening','payment','increase'] : d.kind in ['funding','payment','collection'] && cashId(d.account)) && d.createdBy == uid && d.createdAt == time;
   }
   function financeInitial(d,e,id,uid,time) {
    return financeFields(d) && d.version == 1 && d.paidPaisa == 0 && d.outstandingPaisa == d.totalDuePaisa && d.get('revisions',[]) == []
@@ -1522,10 +1522,15 @@ service cloud.firestore {
     && (e.kind == 'opening' ? e.amount == d.totalDuePaisa : e.kind == 'funding' && d.direction == 'payable' && e.amount == d.principalPaisa);
   }
   function financeSettlement(a,b,e,id,uid,time) {
-   return financeMoney(b.paidPaisa) && financeMoney(b.outstandingPaisa) && b.diff(a).affectedKeys().hasOnly(['paidPaisa','outstandingPaisa','lastEntryId','version','updatedBy','updatedAt'])
-    && b.version == a.version+1 && b.updatedBy == uid && b.updatedAt == time && financeEntryFields(e,uid,time) && e.financeId == id
-    && e.kind == (a.direction == 'payable'?'payment':'collection') && e.amount <= a.outstandingPaisa && (a.issueDate == '' || e.date >= a.issueDate)
-    && (a.group != 'bank' || e.account == 'albaraka-ct') && b.paidPaisa == a.paidPaisa+e.amount && b.outstandingPaisa == a.outstandingPaisa-e.amount && e.balanceAfter == b.outstandingPaisa;
+   return b.version == a.version+1 && b.updatedBy == uid && b.updatedAt == time && financeEntryFields(e,uid,time) && e.financeId == id
+    && (a.issueDate == '' || e.date >= a.issueDate) && e.balanceAfter == b.outstandingPaisa
+    && (e.kind == 'increase' ?
+      a.group == 'family' && a.direction == 'payable' && financeMoney(b.totalDuePaisa)
+      && b.diff(a).affectedKeys().hasOnly(['principalPaisa','totalDuePaisa','outstandingPaisa','lastEntryId','version','updatedBy','updatedAt'])
+      && b.principalPaisa == a.principalPaisa+e.amount && b.totalDuePaisa == a.totalDuePaisa+e.amount && b.outstandingPaisa == a.outstandingPaisa+e.amount
+    : financeMoney(b.paidPaisa) && financeMoney(b.outstandingPaisa) && b.diff(a).affectedKeys().hasOnly(['paidPaisa','outstandingPaisa','lastEntryId','version','updatedBy','updatedAt'])
+      && e.kind == (a.direction == 'payable'?'payment':'collection') && e.amount <= a.outstandingPaisa
+      && (a.group != 'bank' || e.account == 'albaraka-ct') && b.paidPaisa == a.paidPaisa+e.amount && b.outstandingPaisa == a.outstandingPaisa-e.amount);
   }
   function financeDetails(a,b,uid,time) {
    return b.name.matches('^[\\s\\S]{1,200}$') && b.phone.matches('^[\\s\\S]{0,40}$') && b.instructions.matches('^[\\s\\S]{0,1000}$')
@@ -1573,7 +1578,7 @@ service cloud.firestore {
    allow create: if administrator() && financeEntryFields(request.resource.data,request.auth.uid,request.time)
     && getAfter(pathFinanceAccounts(request.resource.data.financeId)).data.lastEntryId == id
     && getAfter(pathFinanceAccounts(request.resource.data.financeId)).data.updatedAt == request.time
-    && (request.resource.data.kind == 'opening' || financeEntryCashMarked(request.resource.data,id));
+    && (request.resource.data.account == '' || financeEntryCashMarked(request.resource.data,id));
    allow update,delete: if false;
   }
   function financeMovementFields(m,e,uid,time) {
@@ -2514,7 +2519,7 @@ service cloud.firestore {
    allow create: if (administrator() && financeEntryFields(request.resource.data,request.auth.uid,request.time)
     && getAfter(pathFinanceAccounts(request.resource.data.financeId)).data.lastEntryId == id
     && getAfter(pathFinanceAccounts(request.resource.data.financeId)).data.updatedAt == request.time
-    && (request.resource.data.kind == 'opening' || financeEntryCashMarked(request.resource.data,id))) && testRunActive();
+    && (request.resource.data.account == '' || financeEntryCashMarked(request.resource.data,id))) && testRunActive();
    allow update,delete: if (false) && testRunActive();
   }
   match /cashMovements/{id} {

@@ -28,3 +28,7 @@ Production uses the GitHub repository secret `FIREBASE_WEB_CONFIG` for the Fireb
 ## Retailer credit review
 
 Credit sales are due one calendar month after the sale date. All signed-in roles can view Good, Medium and Bad counts in Analytics and use those tags in retailer filters. Admins can refresh grades on demand and view the score and reasoning under **Settings → Retailer Credit Review**. The review uses confirmed Firestore transactions and saves an admin-only audit record.
+
+### Family and Friends payables
+
+Choose **Record payment → Paid from → No cash or bank** to reduce a payable without moving funds. **Increase payable** adds borrowing to principal and outstanding, including on settled accounts. Both actions appear in transaction history and leave cash and bank balances unchanged. Deploy the matching Firestore rules with the app.

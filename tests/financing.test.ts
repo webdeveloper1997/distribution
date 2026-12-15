@@ -5,3 +5,12 @@ test('current payable is authoritative; old principal/profit remains reference a
 test('repayment and receivable collection reduce the right balance with opposite cash effects',()=>{assert.deepEqual(financePayment(base,30000,'cash','2026-12-02'),{kind:'payment',delta:-30000,paidPaisa:30000,outstandingPaisa:75000});assert.deepEqual(financePayment({...base,direction:'receivable'},30000,'albaraka-ct','2026-12-02'),{kind:'collection',delta:30000,paidPaisa:30000,outstandingPaisa:75000});assert.throws(()=>financePayment(base,105001,'cash','2026-12-02'));assert.throws(()=>financePayment(base,0,'cash','2026-12-02'));assert.throws(()=>financePayment(base,100,'cash','2025-12-31'));});
 test('bank debits use main Albaraka and retain fixed agreed profit and maturity',()=>{const bank={...base,group:'bank' as const,kind:'murabaha' as const};assert.equal(financePayment(bank,105000,'albaraka-ct','2026-12-02').outstandingPaisa,0);assert.throws(()=>financePayment(bank,100,'albaraka-2','2026-12-02'));assert.throws(()=>validateFinance({...bank,direction:'receivable'}));assert.throws(()=>validateFinance({...bank,kind:'loan'}));});
 test('invalid amounts, dates and unbalanced totals cannot enter financing records',()=>{for(const change of [{profitPaisa:-1},{paidPaisa:105001,outstandingPaisa:-1},{principalPaisa:1.5},{totalDuePaisa:999},{issueDate:'2026-02-31'},{maturityDate:'2025-01-01'},{issueDate:'2099-01-01'}])assert.throws(()=>validateFinance({...base,...change}));assert.doesNotThrow(()=>validateFinance({...base,issueDate:'',maturityDate:'',days:0,direction:'receivable'}));});
+test('only family payables support balance-only payments and increases',()=>{
+ assert.equal(financePayment(base,100,'','2026-01-02').delta,0);
+ assert.equal(financePayment(base,100,'','2026-01-02',true).outstandingPaisa,105100);
+ for(const account of [{...base,group:'bank' as const,kind:'murabaha' as const},{...base,direction:'receivable' as const}]){
+  for(const increase of [true,false])assert.throws(()=>financePayment(account,100,'','2026-01-02',increase));
+ }
+ assert.throws(()=>financePayment(base,100,'cash','2026-01-02',true));
+ assert.throws(()=>financePayment(base,10000000000,'','2026-01-02',true));
+});

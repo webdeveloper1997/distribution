@@ -80,3 +80,23 @@ test('vendor adjustments require a reason and post once with an atomic balance c
   await assert.rejects(batch.commit(),denied);
  }
 });
+test('family balance-only payment and further borrowing leave cash untouched',async()=>{
+ const c=await client(),a=input();
+ await cash('cash',100);
+ await createFinance(c.db,c.uid,a,'');
+ const account=()=>read(c.db,'financeAccounts/'+a.id);
+ const pay={...payment(105000),account:'' as const};
+ await payFinance(c.db,c.uid,await account(),pay);
+ const settled=await account();
+ assert.equal(settled.outstandingPaisa,0);
+ const loan={...payment(25000),account:'' as const,increase:true};
+ await payFinance(c.db,c.uid,settled,loan);
+ await payFinance(c.db,c.uid,settled,loan);
+ const next=await account();
+ assert.deepEqual([next.principalPaisa,next.totalDuePaisa,next.paidPaisa,next.outstandingPaisa],[125000,130000,105000,25000]);
+ assert.equal((await read(c.db,'cashAccounts/cash')).balance,100);
+ for(const entry of [pay,loan]){
+  assert.equal(await owner('cashMovements/'+entry.id),null);
+  assert.equal((await read(c.db,'financeEntries/'+entry.id)).account,'');
+ }
+});
