@@ -1567,15 +1567,17 @@ service cloud.firestore {
     && request.resource.data.createdBy == request.auth.uid && request.resource.data.createdAt == request.time;
   }
   match /financeAccounts/{id} {
-   allow read: if administrator();
-   allow create: if administrator() && financeInitial(request.resource.data,getAfter(pathFinanceEntries(request.resource.data.lastEntryId)).data,id,request.auth.uid,request.time);
-   allow update: if administrator() && (request.resource.data.lastEntryId == resource.data.lastEntryId ? financeDetails(resource.data,request.resource.data,request.auth.uid,request.time)
+   allow get: if administrator() && (resource == null || accountActivityOwner() || resource.data.group == 'bank');
+   allow list: if administrator() && (accountActivityOwner() || resource.data.group == 'bank');
+   allow create: if administrator() && (accountActivityOwner() || request.resource.data.group == 'bank') && financeInitial(request.resource.data,getAfter(pathFinanceEntries(request.resource.data.lastEntryId)).data,id,request.auth.uid,request.time);
+   allow update: if administrator() && (accountActivityOwner() || resource.data.group == 'bank') && (request.resource.data.lastEntryId == resource.data.lastEntryId ? financeDetails(resource.data,request.resource.data,request.auth.uid,request.time)
     : (!exists(pathFinanceEntries(request.resource.data.lastEntryId)) && financeSettlement(resource.data,request.resource.data,getAfter(pathFinanceEntries(request.resource.data.lastEntryId)).data,id,request.auth.uid,request.time)));
    allow delete: if false;
   }
   match /financeEntries/{id} {
-   allow read: if administrator();
-   allow create: if administrator() && financeEntryFields(request.resource.data,request.auth.uid,request.time)
+   allow get: if administrator() && (resource == null || accountActivityOwner() || get(pathFinanceAccounts(resource.data.financeId)).data.group == 'bank');
+   allow list: if administrator() && (accountActivityOwner() || get(pathFinanceAccounts(resource.data.financeId)).data.group == 'bank');
+   allow create: if administrator() && (accountActivityOwner() || getAfter(pathFinanceAccounts(request.resource.data.financeId)).data.group == 'bank') && financeEntryFields(request.resource.data,request.auth.uid,request.time)
     && getAfter(pathFinanceAccounts(request.resource.data.financeId)).data.lastEntryId == id
     && getAfter(pathFinanceAccounts(request.resource.data.financeId)).data.updatedAt == request.time
     && (request.resource.data.account == '' || financeEntryCashMarked(request.resource.data,id));
@@ -1591,7 +1593,7 @@ service cloud.firestore {
    allow create: if request.resource.data.kind == 'finance' && administrator() && financeMovementFields(request.resource.data,getAfter(pathFinanceEntries(id)).data,request.auth.uid,request.time)
     && cashMarked(request.resource.data.account,'finance',id);
   }
-  match /financingImports/{id} { allow read: if administrator(); allow write: if false; }
+  match /financingImports/{id} { allow read: if accountActivityOwner(); allow write: if false; }
 
   function printFields(d) {
    return d.keys().hasOnly(['sessionId','customerEventId','actorUid','actorName','actorRole','action','kind','retailerId','entryIds','references','fromDate','toDate','day','createdAt','receivedAt','method','reason','syncState'])
@@ -2508,15 +2510,17 @@ service cloud.firestore {
     && request.resource.data.createdBy == request.auth.uid && request.resource.data.createdAt == request.time) && testRunActive();
   }
   match /financeAccounts/{id} {
-   allow read: if (administrator()) && testRunActive();
-   allow create: if (administrator() && financeInitial(request.resource.data,getAfter(pathFinanceEntries(request.resource.data.lastEntryId)).data,id,request.auth.uid,request.time)) && testRunActive();
-   allow update: if (administrator() && (request.resource.data.lastEntryId == resource.data.lastEntryId ? financeDetails(resource.data,request.resource.data,request.auth.uid,request.time)
+   allow get: if (administrator() && (resource == null || accountActivityOwner() || resource.data.group == 'bank')) && testRunActive();
+   allow list: if (administrator() && (accountActivityOwner() || resource.data.group == 'bank')) && testRunActive();
+   allow create: if (administrator() && (accountActivityOwner() || request.resource.data.group == 'bank') && financeInitial(request.resource.data,getAfter(pathFinanceEntries(request.resource.data.lastEntryId)).data,id,request.auth.uid,request.time)) && testRunActive();
+   allow update: if (administrator() && (accountActivityOwner() || resource.data.group == 'bank') && (request.resource.data.lastEntryId == resource.data.lastEntryId ? financeDetails(resource.data,request.resource.data,request.auth.uid,request.time)
     : (!exists(pathFinanceEntries(request.resource.data.lastEntryId)) && financeSettlement(resource.data,request.resource.data,getAfter(pathFinanceEntries(request.resource.data.lastEntryId)).data,id,request.auth.uid,request.time)))) && testRunActive();
    allow delete: if (false) && testRunActive();
   }
   match /financeEntries/{id} {
-   allow read: if (administrator()) && testRunActive();
-   allow create: if (administrator() && financeEntryFields(request.resource.data,request.auth.uid,request.time)
+   allow get: if (administrator() && (resource == null || accountActivityOwner() || get(pathFinanceAccounts(resource.data.financeId)).data.group == 'bank')) && testRunActive();
+   allow list: if (administrator() && (accountActivityOwner() || get(pathFinanceAccounts(resource.data.financeId)).data.group == 'bank')) && testRunActive();
+   allow create: if (administrator() && (accountActivityOwner() || getAfter(pathFinanceAccounts(request.resource.data.financeId)).data.group == 'bank') && financeEntryFields(request.resource.data,request.auth.uid,request.time)
     && getAfter(pathFinanceAccounts(request.resource.data.financeId)).data.lastEntryId == id
     && getAfter(pathFinanceAccounts(request.resource.data.financeId)).data.updatedAt == request.time
     && (request.resource.data.account == '' || financeEntryCashMarked(request.resource.data,id))) && testRunActive();
@@ -2526,7 +2530,7 @@ service cloud.firestore {
    allow create: if (request.resource.data.kind == 'finance' && administrator() && financeMovementFields(request.resource.data,getAfter(pathFinanceEntries(id)).data,request.auth.uid,request.time)
     && cashMarked(request.resource.data.account,'finance',id)) && testRunActive();
   }
-  match /financingImports/{id} { allow read: if (administrator()) && testRunActive(); allow write: if (false) && testRunActive(); }
+  match /financingImports/{id} { allow read: if (accountActivityOwner()) && testRunActive(); allow write: if (false) && testRunActive(); }
 
   function printParent(d) {
    return printParentFields(get(pathPrintEvents(d.customerEventId)).data,d);

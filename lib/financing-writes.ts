@@ -10,7 +10,7 @@ export async function createFinance(db:Firestore,uid:string,input:FinanceAccount
  await runTransaction(db,async tx=>{await manager(tx,db,uid);const ref=doc(db,'financeAccounts',input.id),existing=await tx.get(ref),entry=await tx.get(doc(db,'financeEntries',entryId));if(existing.exists()||entry.exists())throw Error('This arrangement is already recorded.');if(receiveInto)await tx.get(doc(db,'cashAccounts',receiveInto));
   const {id:_,...fields}=input;tx.set(ref,{...fields,paidPaisa:0,outstandingPaisa:input.totalDuePaisa,version:1,lastEntryId:entryId,createdBy:uid,createdAt:serverTimestamp(),updatedBy:uid,updatedAt:serverTimestamp()});
   tx.set(doc(db,'financeEntries',entryId),{financeId:input.id,kind:receiveInto?'funding':'opening',date:input.issueDate||today(),amount:receiveInto?input.principalPaisa:input.totalDuePaisa,account:receiveInto,balanceAfter:input.totalDuePaisa,note:receiveInto?'New funds received':'Brought-forward balance; no cash movement',createdBy:uid,createdAt:serverTimestamp()});
-  if(receiveInto)postCash(tx,db,uid,entryId,input.id,input.principalPaisa,receiveInto,input.issueDate||today(),'Financing received · '+input.name);
+  if(receiveInto)postCash(tx,db,uid,entryId,input.id,input.principalPaisa,receiveInto,input.issueDate||today(),input.group==='family'?'Financing received':'Financing received · '+input.name);
  });
 }
 function postCash(tx:any,db:Firestore,uid:string,id:string,financeId:string,delta:number,account:CashAccountId,date:string,note:string){tx.set(doc(db,'cashAccounts',account),{balance:increment(delta),pending:increment(0),operationKind:'finance',operationId:id,updatedBy:uid,updatedAt:serverTimestamp()},{merge:true});tx.set(doc(db,'cashMovements',id),{kind:'finance',financeId,account,amount:Math.abs(delta),direction:delta<0?'out':'in',date,note,createdBy:uid,createdAt:serverTimestamp()});}
@@ -22,7 +22,7 @@ export async function payFinance(db:Firestore,uid:string,expected:FinanceAccount
   const cash=input.account?await tx.get(doc(db,'cashAccounts',input.account)):null;
   if(result.delta<0&&(cash?.data()?.balance??0)<input.amount)throw Error('The paying account has insufficient confirmed funds.');
   tx.update(ref,{...(result.kind==='increase'?{principalPaisa:result.principalPaisa,totalDuePaisa:result.totalDuePaisa}:{}),outstandingPaisa:result.outstandingPaisa,paidPaisa:result.paidPaisa,version:current.version+1,lastEntryId:input.id,updatedBy:uid,updatedAt:serverTimestamp()});tx.set(doc(db,'financeEntries',input.id),{financeId:current.id,kind:result.kind,date:input.date,amount:input.amount,account:input.account,balanceAfter:result.outstandingPaisa,note:input.note,createdBy:uid,createdAt:serverTimestamp()});
-  if(input.account)postCash(tx,db,uid,input.id,current.id,result.delta,input.account,input.date,(current.group==='bank'?'Albaraka financing '+current.reference+' · ':result.delta<0?'Payment to ':'Received from ')+current.name+(input.note?' · '+input.note:''));
+  if(input.account)postCash(tx,db,uid,input.id,current.id,result.delta,input.account,input.date,current.group==='family'?'Financing '+result.kind:(current.group==='bank'?'Albaraka financing '+current.reference+' · ':result.delta<0?'Payment to ':'Received from ')+current.name+(input.note?' · '+input.note:''));
  });
 }
 export async function editFinance(db:Firestore,uid:string,expected:FinanceAccount,input:Pick<FinanceAccount,'name'|'kind'|'phone'|'instructions'>){
