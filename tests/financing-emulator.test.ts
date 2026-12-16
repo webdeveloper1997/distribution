@@ -102,6 +102,7 @@ test('family balance-only payment and further borrowing leave cash untouched',as
 });
 test('accountant can manage bank financing but cannot read or create family records',async()=>{
  const admin=await client(),c=await client('accountant'),a=input();
+ for(const table of ['financeAccounts','financeEntries'])await assert.rejects(getDocsFromServer(collection(c.db,table)),denied);
  await createFinance(admin.db,admin.uid,a,'');
  await assert.rejects(read(c.db,'financeAccounts/'+a.id),denied);
  await assert.rejects(read(c.db,'financeEntries/0000000000000-opening-'+a.id),denied);

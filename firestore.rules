@@ -1567,16 +1567,14 @@ service cloud.firestore {
     && request.resource.data.createdBy == request.auth.uid && request.resource.data.createdAt == request.time;
   }
   match /financeAccounts/{id} {
-   allow get: if administrator() && (resource == null || accountActivityOwner() || resource.data.group == 'bank');
-   allow list: if administrator() && (accountActivityOwner() || resource.data.group == 'bank');
+   allow read: if administrator() && (resource == null || accountActivityOwner() || resource.data.group == 'bank');
    allow create: if administrator() && (accountActivityOwner() || request.resource.data.group == 'bank') && financeInitial(request.resource.data,getAfter(pathFinanceEntries(request.resource.data.lastEntryId)).data,id,request.auth.uid,request.time);
    allow update: if administrator() && (accountActivityOwner() || resource.data.group == 'bank') && (request.resource.data.lastEntryId == resource.data.lastEntryId ? financeDetails(resource.data,request.resource.data,request.auth.uid,request.time)
     : (!exists(pathFinanceEntries(request.resource.data.lastEntryId)) && financeSettlement(resource.data,request.resource.data,getAfter(pathFinanceEntries(request.resource.data.lastEntryId)).data,id,request.auth.uid,request.time)));
    allow delete: if false;
   }
   match /financeEntries/{id} {
-   allow get: if administrator() && (resource == null || accountActivityOwner() || get(pathFinanceAccounts(resource.data.financeId)).data.group == 'bank');
-   allow list: if administrator() && (accountActivityOwner() || get(pathFinanceAccounts(resource.data.financeId)).data.group == 'bank');
+   allow read: if administrator() && (resource == null || accountActivityOwner() || get(pathFinanceAccounts(resource.data.financeId)).data.group == 'bank');
    allow create: if administrator() && (accountActivityOwner() || getAfter(pathFinanceAccounts(request.resource.data.financeId)).data.group == 'bank') && financeEntryFields(request.resource.data,request.auth.uid,request.time)
     && getAfter(pathFinanceAccounts(request.resource.data.financeId)).data.lastEntryId == id
     && getAfter(pathFinanceAccounts(request.resource.data.financeId)).data.updatedAt == request.time
@@ -2510,16 +2508,14 @@ service cloud.firestore {
     && request.resource.data.createdBy == request.auth.uid && request.resource.data.createdAt == request.time) && testRunActive();
   }
   match /financeAccounts/{id} {
-   allow get: if (administrator() && (resource == null || accountActivityOwner() || resource.data.group == 'bank')) && testRunActive();
-   allow list: if (administrator() && (accountActivityOwner() || resource.data.group == 'bank')) && testRunActive();
+   allow read: if (administrator() && (resource == null || accountActivityOwner() || resource.data.group == 'bank')) && testRunActive();
    allow create: if (administrator() && (accountActivityOwner() || request.resource.data.group == 'bank') && financeInitial(request.resource.data,getAfter(pathFinanceEntries(request.resource.data.lastEntryId)).data,id,request.auth.uid,request.time)) && testRunActive();
    allow update: if (administrator() && (accountActivityOwner() || resource.data.group == 'bank') && (request.resource.data.lastEntryId == resource.data.lastEntryId ? financeDetails(resource.data,request.resource.data,request.auth.uid,request.time)
     : (!exists(pathFinanceEntries(request.resource.data.lastEntryId)) && financeSettlement(resource.data,request.resource.data,getAfter(pathFinanceEntries(request.resource.data.lastEntryId)).data,id,request.auth.uid,request.time)))) && testRunActive();
    allow delete: if (false) && testRunActive();
   }
   match /financeEntries/{id} {
-   allow get: if (administrator() && (resource == null || accountActivityOwner() || get(pathFinanceAccounts(resource.data.financeId)).data.group == 'bank')) && testRunActive();
-   allow list: if (administrator() && (accountActivityOwner() || get(pathFinanceAccounts(resource.data.financeId)).data.group == 'bank')) && testRunActive();
+   allow read: if (administrator() && (resource == null || accountActivityOwner() || get(pathFinanceAccounts(resource.data.financeId)).data.group == 'bank')) && testRunActive();
    allow create: if (administrator() && (accountActivityOwner() || getAfter(pathFinanceAccounts(request.resource.data.financeId)).data.group == 'bank') && financeEntryFields(request.resource.data,request.auth.uid,request.time)
     && getAfter(pathFinanceAccounts(request.resource.data.financeId)).data.lastEntryId == id
     && getAfter(pathFinanceAccounts(request.resource.data.financeId)).data.updatedAt == request.time
