@@ -9,6 +9,8 @@ export function stockLocation(value:unknown):StockLocation{
 }
 export function locationQuantities(product:Pick<InventoryView,'id'|'quantityPieces'|'officePieces'>,pending?:ReturnType<typeof pendingStock>){
  let office=product.officePieces??0,total=product.quantityPieces;
+ const inbound=pending?.get(product.id)?.incoming;
+ if(inbound){office+=inbound.office;total+=inbound.pieces;}
  for(const entry of pending?.get(product.id)?.entries??[]){
   if(entry.type==='sale-return'){
    const info=entry.returnInfo!;total+=info.quantityPieces;

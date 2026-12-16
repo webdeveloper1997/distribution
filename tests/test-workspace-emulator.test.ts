@@ -1,3 +1,6 @@
+import 'fake-indexeddb/auto';
+import {enqueue,decide} from '../lib/approval-writes';
+import type {Approval} from '../lib/approval';
 import {test,after} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
@@ -98,20 +101,34 @@ test('admin can preview accountant management without exposing owner-only accoun
  const c=await fixture();await changeTestRole(c.db,c,'accountant');
  assert.equal((await read(c,'users/'+c.uid)).name,'Test Accountant');assert.equal((await read(c,'staffDirectory/'+c.uid)).role,'accountant');
  await getDocFromServer(businessDoc(c.db,'inventoryProducts','test-product'));await getDocFromServer(businessDoc(c.db,'vendors','test-vendor'));
- const entry={...invoice(),createdBy:c.uid,createdName:'Test Accountant',createdRole:'accountant' as const};await saveStockSale(c.db,c.uid,entry,null,await context(c));
- assert.equal((await read(c,'inventoryProducts/test-product')).quantityPieces,118);assert.equal((await read(c,'entries/'+entry.id)).createdName,'Test Accountant');
- await transferCash(c.db,c.uid,{id:randomUUID(),from:'cash',to:'petty-cash',amount:10000,note:'Accountant preview'});
- assert.equal((await read(c,'cashAccounts/petty-cash')).balance,10000);
+ const entry={...invoice(),createdBy:c.uid,createdName:'Test Accountant',createdRole:'accountant' as const};
+ await assert.rejects(saveStockSale(c.db,c.uid,entry,null,await context(c)),denied);
+ const movement={id:randomUUID(),from:'cash' as const,to:'petty-cash' as const,amount:10000,note:'Accountant preview',date:today()};
+ await assert.rejects(transferCash(c.db,c.uid,movement),denied);
+ await enqueue(c.db,c.uid,{kind:'transfer',...movement});
+ await enqueue(c.db,c.uid,{kind:'ledger',rows:[entry]});
+ const request=async(id:string)=>({id,...await read(c,'approvalRequests/'+id)} as Approval);
+ const row=await request(movement.id);
+ await assert.rejects(updateDoc(businessDoc(c.db,'approvalRequests',row.id),{status:'approved',reviewedBy:c.uid,reviewedAt:serverTimestamp()}),denied);
+ await assert.rejects(enqueue(c.db,c.uid,{kind:'transfer',...movement,amount:10}),denied);
+ assert.equal((await read(c,'inventoryProducts/test-product')).quantityPieces,120);
  await assert.rejects(getDocsFromServer(businessCollection(c.db,'accountPresence')),denied);
  await assert.rejects(getDocFromServer(businessDoc(c.db,'accountPresence','other-staff')),denied);
  await changeTestRole(c.db,c,'admin');assert.equal((await read(c,'users/'+c.uid)).name,'Test Admin');
+ const actor={uid:c.uid,active:true as const,name:'Test Admin',email:'testing@example.test',role:'admin' as const};
+ const results=await Promise.allSettled([1,2].map(()=>decide(c.db,actor,c.run,row,true)));
+ assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
+ assert.equal((await read(c,'cashAccounts/petty-cash')).balance,10000);
+ await decide(c.db,actor,c.run,await request(entry.id),true,await context(c));
+ assert.equal((await read(c,'inventoryProducts/test-product')).quantityPieces,118);
+ assert.equal((await read(c,'entries/'+entry.id)).submittedBy,c.uid);
  await getDocsFromServer(businessCollection(c.db,'accountPresence'));
 });
 
 test('customer cash and credit sales plus recovery use FIFO, accounts and separate balances for admin/accountant',async()=>{
- for(const role of ['admin','accountant'] as const){
-  const c=await fixture();if(role==='accountant')await changeTestRole(c.db,c,role);
-  const customer=makeCustomer({name:role==='admin'?'':'Named customer',phone:''},'test-customer'),{id,...data}=customer;await setDoc(businessDoc(c.db,'retailers',id),data);
+ for(const named of [true,false]){
+  const c=await fixture(),role='admin' as const;
+  const customer=makeCustomer({name:named?'Named customer':'',phone:''},'test-customer'),{id,...data}=customer;await setDoc(businessDoc(c.db,'retailers',id),data);
   const version=async()=>({before:0,checks:[{id,version:ledgerVersion((await read(c,'retailers/'+id)).ledgerUpdatedAt)}]});
   const credit={...invoice(),retailerId:id,createdBy:c.uid,createdRole:role,createdName:role==='admin'?'Muhammad':'Test Accountant',date:'2026-11-28'};await saveStockSale(c.db,c.uid,credit,null,await version());
   assert.equal((await read(c,'entries/'+credit.id)).balanceAfter,150000);assert.equal((await read(c,'inventoryProducts/test-product')).quantityPieces,118);assert.equal((await read(c,'cashAccounts/cash')).balance,10000000);
@@ -133,7 +150,7 @@ test('customer accounts cannot be reclassified and staff cannot create or submit
 });
 
 test('vendor opening payables/advances are atomic, preserve cash and stock, and survive contact edits and trading',async()=>{
- for(const role of ['admin','accountant'] as const){const c=await fixture();if(role==='accountant')await changeTestRole(c.db,c,role);const opening={amountPaisa:role==='admin'?123456:-250000,date:'2026-11-28'},vendorId='opening-vendor';await saveVendor(c.db,c.uid,vendorId,{name:'Opening vendor',contacts:[],opening},0);
+ for(const amountPaisa of [123456,-250000]){const c=await fixture();const opening={amountPaisa,date:'2026-11-28'},vendorId='opening-vendor';await saveVendor(c.db,c.uid,vendorId,{name:'Opening vendor',contacts:[],opening},0);
   let vendor=await read(c,'vendors/'+vendorId);assert.equal(vendor.balancePaisa,opening.amountPaisa);assert.equal(vendor.openingDate,opening.date);assert.equal((await read(c,'vendorEntries/'+vendor.openingEntryId)).kind,'opening');assert.equal((await read(c,'cashAccounts/cash')).balance,10000000);assert.equal((await read(c,'inventoryProducts/test-product')).quantityPieces,120);
   await saveVendor(c.db,c.uid,vendorId,{name:'Renamed vendor',contacts:[]},vendor.version);vendor=await read(c,'vendors/'+vendorId);assert.equal(vendor.openingBalancePaisa,opening.amountPaisa);
   await vendorTransaction(c.db,c.uid,{id:'opening-credit-purchase',vendorId,date:today(),kind:'purchase',items:[makeTradeLine({productId:'test-product',name:'Test Oil 1L',volumeMl:1000,piecesPerCarton:12,quantityPieces:2,priceBasis:'piece',pricePaisa:1000})],payment:'credit',account:'cash',amount:0,note:''});await vendorTransaction(c.db,c.uid,{id:'opening-payment',vendorId,date:today(),kind:'payment',items:[],payment:'cash',account:'cash',amount:1500,note:''});vendor=await read(c,'vendors/'+vendorId);assert.equal(vendor.balancePaisa,opening.amountPaisa+500);assert.equal((await read(c,'cashAccounts/cash')).balance,9998500);await setVendorOpeningBalance(c.db,c.uid,{...vendor,id:vendorId} as Vendor,opening);assert.equal((await read(c,'vendors/'+vendorId)).balancePaisa,opening.amountPaisa+500);await assert.rejects(setVendorOpeningBalance(c.db,c.uid,{...vendor,id:vendorId} as Vendor,{...opening,amountPaisa:999}),/already recorded/);await assert.rejects(updateDoc(businessDoc(c.db,'vendorEntries',vendor.openingEntryId),{amount:1}),denied);
@@ -174,11 +191,33 @@ test('cash handover fixtures support recipient confirmations and admin correctio
  assert.equal((await read(c,'staffCashAccounts/'+c.uid)).balance,110000);
  await changeTestRole(c.db,c,'accountant');
  const cash={...await read(c,'staffCashTransfers/test-incoming-cash'),id:'test-incoming-cash'} as import('../lib/staff-transfers').StaffTransfer;
- await writeStaffTransfer(c.db,profile('accountant'),cash.id,cash,'receive');
- assert.equal((await read(c,'cashAccounts/cash')).balance,10010000);
+ await assert.rejects(writeStaffTransfer(c.db,profile('accountant'),cash.id,cash,'receive'),denied);
+ const id=randomUUID();
+ await enqueue(c.db,c.uid,{kind:'handover',id,transferId:cash.id,amount:cash.amount,version:cash.version,date:cash.date,note:cash.note,senderId:cash.senderId});
  await changeTestRole(c.db,c,'admin');
+ await decide(c.db,profile('admin'),c.run,{id,...await read(c,'approvalRequests/'+id)} as Approval,true);
+ assert.equal((await read(c,'cashAccounts/cash')).balance,10010000);
  const received={...await read(c,'staffCashTransfers/'+cash.id),id:cash.id} as import('../lib/staff-transfers').StaffTransfer;
  await writeStaffTransfer(c.db,profile('admin'),cash.id,received,'save',{recipientId:c.uid,recipientName:received.recipientName,recipientKind:'cash',amount:15000,date:received.date,note:''},'Test correction');
  assert.equal((await read(c,'cashAccounts/cash')).balance,10015000);
  assert.equal((await read(c,'staffCashTransfers/'+cash.id)).receivedAmount,10000);
+});
+
+test('accountant purchase, expense, recovery and rejected withdrawal post only after approval',async()=>{
+ const c=await fixture(),actor={uid:c.uid,name:'Test Admin',email:'testing@example.test',active:true as const,role:'admin' as const};
+ const {saveExpenseCategory}=await import('../lib/expense-writes');
+ await saveExpenseCategory(c.db,c.uid,{id:'fuel',name:'Fuel',active:true,staffAllowed:false});
+ const date=today(),purchase={kind:'purchase',vendorId:'test-vendor',account:'cash',id:randomUUID(),items:invoice().items,amount:0,note:'',date,payment:'credit'};
+ const expense={kind:'expense',id:randomUUID(),date,account:'cash',categoryId:'fuel',categoryName:'Fuel',description:'Fuel',amount:300,staffName:'',staffId:'',staffVisible:false,createdAt:new Date().toISOString()};
+ const withdrawal={kind:'withdrawal',id:randomUUID(),date,account:'cash',note:'',amount:700};
+ const payment={id:randomUUID(),date,createdAt:new Date().toISOString(),retailerId:'test-retailer',type:'recovery',paymentAccount:'cash',amount:1000,dueDate:'',note:''};
+ await changeTestRole(c.db,c,'accountant');
+ for(const row of [purchase,expense,withdrawal,{kind:'ledger',rows:[payment]}])await enqueue(c.db,c.uid,row);
+ assert.equal((await read(c,'inventoryProducts/test-product')).quantityPieces,120);
+ await changeTestRole(c.db,c,'admin');
+ for(const {id} of [purchase,expense,withdrawal,payment])await decide(c.db,actor,c.run,{id,...await read(c,'approvalRequests/'+id)} as Approval,id!==withdrawal.id,await context(c));
+ assert.equal((await read(c,'inventoryProducts/test-product')).quantityPieces,122);
+ assert.equal((await read(c,'vendors/test-vendor')).balancePaisa,150000);
+ assert.equal((await read(c,'cashAccounts/cash')).balance,10000700);
+ assert.equal((await read(c,'approvalRequests/'+withdrawal.id)).status,'cancelled');
 });

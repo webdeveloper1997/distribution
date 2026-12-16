@@ -2,7 +2,7 @@
 import {createContext,useCallback,useContext,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 import type {Entry} from '@/lib/ledger';
 
-export type AdminSection='staff-transfers'|'assets'|'settings'|'retailer-credit'|'print-activity'|'printer-settings'|'family-friends'|'customers'|'cash-accounts'|'account-activity'|'route-management'|'expenses'|'profit-loss'|'vendors'|'inventory';
+export type AdminSection='approvals'|'staff-transfers'|'assets'|'settings'|'retailer-credit'|'print-activity'|'printer-settings'|'family-friends'|'customers'|'cash-accounts'|'account-activity'|'route-management'|'expenses'|'profit-loss'|'vendors'|'inventory';
 export type AppScreen={
  printingStatement?:boolean; receiptEntryId?:string|null; adminMenuOpen?:boolean; adminSection?:AdminSection|null; cashTransferOpen?:boolean; cashDirect?:{account:import('@/lib/cash-accounts').CashAccountId;kind:'deposit'|'withdrawal'}|null; cashHistoryAccount?:import('@/lib/cash-accounts').CashAccountId|null;
  tab:'retailers'|'activity'|'dsr'|'verifications'|'analytics'; selected:string|null;

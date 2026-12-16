@@ -1,5 +1,4 @@
 import {collection,doc,writeBatch,runTransaction,serverTimestamp,increment,type Firestore} from './firestore';
-import {hasAdminPermissions} from './account-access';
 import {validateInventory,inventoryView,type InventoryProduct} from './inventory';
 import {productBook} from './trade-stock';
 import {appendFifo,restoreFifo,fifoBook,type FifoAllocation} from './stock-trade';
@@ -18,7 +17,7 @@ export function submitReturn(db:Firestore,uid:string,entry:Entry,details:ReturnD
 export async function reviewReturn(db:Firestore,uid:string,expected:Entry,decision:'approved'|'cancelled',context?:BalanceContext){
  await runTransaction(db,async tx=>{
   const ref=doc(db,'entries',expected.id),[profile,snapshot,account]=await Promise.all([tx.get(doc(db,'users',uid)),tx.get(ref),tx.get(doc(db,'retailers',expected.retailerId))]);
-  if(!profile.data()?.active||!hasAdminPermissions(profile.data()?.role))throw Error('Only admin and accountant can verify returns.');
+  if(!profile.data()?.active||profile.data()?.role!=='admin')throw Error('Only admins can verify returns.');
   if(!snapshot.exists()||!account.exists())throw Error('Return or account unavailable.');
   const entry=decodeEntry(snapshot.data(),snapshot.id);if(entry.type!=='sale-return'||entry.status!=='pending'||!sameEntryVersion(entry,expected))throw Error('This return changed or was reviewed. Refresh it.');
   const info=validateReturn(entry.returnInfo!,entry.amount);

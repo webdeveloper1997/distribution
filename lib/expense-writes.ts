@@ -1,12 +1,13 @@
+import {postTransaction} from './post-transaction';
 import {doc,runTransaction,serverTimestamp,increment,writeBatch,type Firestore} from './firestore';
 import {hasAdminPermissions,type AccountProfile} from './account-access';
 import {recorderName} from './document-numbers';
 import {expenseEffect,validateExpense,type Expense,type ExpenseCategory} from './expenses';
 function expenseMovement(tx:any,db:Firestore,uid:string,expense:Expense,account:string,delta:number){if(account.startsWith('staff:')||!delta)return;tx.set(doc(db,'cashMovements',`expense-${expense.id}-${expense.version}-${account}`),{kind:'expense',account,amount:Math.abs(delta),direction:delta<0?'out':'in',expenseId:expense.id,expenseVersion:expense.version,date:expense.date,note:expense.categoryName+' · '+expense.description,createdBy:uid,createdAt:serverTimestamp()});}
 export async function saveExpenseCategory(db:Firestore,uid:string,input:ExpenseCategory){if(!input.name.trim()||input.name.trim().length>100||typeof input.active!=='boolean'||typeof input.staffAllowed!=='boolean')throw Error('Enter a category name and valid permissions.');await runTransaction(db,async tx=>{await tx.get(doc(db,'expenseCategories',input.id));tx.set(doc(db,'expenseCategories',input.id),{name:input.name.trim(),active:input.active,staffAllowed:input.staffAllowed,updatedBy:uid,updatedAt:serverTimestamp()});});}
-export async function writeExpense(db:Firestore,profile:AccountProfile,input:Expense,expected:Expense|null){
+export async function writeExpense(db:Firestore,profile:AccountProfile,input:Expense,expected:Expense|null,outer?:import('./firestore').Transaction){
  validateExpense(input);const managed=hasAdminPermissions(profile.role),key=(e:Expense)=>e.account==='staff'?'staff:'+e.staffId:e.account;
- await runTransaction(db,async tx=>{
+ await postTransaction(outer,db,async tx=>{
   const ref=doc(db,'expenses',input.id),existing=await tx.get(ref),category=await tx.get(doc(db,'expenseCategories',input.categoryId));const current=existing.exists()?{...existing.data(),id:input.id} as Expense:null;
   if(expected?(!current||current.version!==expected.version):!!current)throw Error('This expense changed. Reopen it before saving.');
   if(current&&current.origin!==input.origin)throw Error('Expense origin cannot change.');

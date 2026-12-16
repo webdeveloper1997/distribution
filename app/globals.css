@@ -277,3 +277,8 @@
 @media(max-width:640px){.retailer-filter-backdrop{place-items:end center;padding:0}.retailer-filter-sheet{width:100%;max-height:min(100%,760px);border-radius:22px 22px 0 0}.retailer-filter-sheet header,.retailer-filter-sheet footer,.retailer-filter-body{padding-inline:14px}}
 
 .credit-analytics{margin:16px 0}.credit-grade-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.credit-grade-card{display:grid;gap:5px;padding:16px 12px;border:1px solid var(--line);border-radius:16px;background:var(--paper)}.credit-grade-card h2{font-size:14px;margin:0}.credit-grade-card strong{font-size:clamp(26px,6vw,44px);line-height:1.05}.credit-grade-card span{color:var(--muted);font-size:12px}.credit-grade-card.good,.credit-grade-label.good{color:var(--green)}.credit-grade-card.medium,.credit-grade-label.medium{color:#80571c}.credit-grade-card.bad,.credit-grade-label.bad{color:#973a30}.retailer-name .credit-grade-label{font-weight:700}.credit-detail-tag{display:inline-block;margin-bottom:6px;padding:3px 9px;border-radius:12px;background:#eaf1e3;color:var(--green);font-weight:700}.credit-review-details h2{font-size:17px}.credit-review-row{display:flex;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}.credit-review-row>div:last-child{text-align:right}.credit-review-row p{font-size:12px;margin:4px 0 0;color:var(--muted)}
+
+.approval-list {display:grid;gap:12px;margin:16px auto;max-width:680px}
+.approval-list article {display:grid;gap:6px;background:white;border:1px solid #dce5e2;border-left:4px solid currentColor;border-radius:14px;padding:16px;overflow-wrap:anywhere}
+.approval-list footer {display:flex;gap:12px;margin-top:8px}
+.approval-list footer button {flex:1;min-height:44px}

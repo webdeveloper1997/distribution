@@ -80,7 +80,12 @@ test('Imran receipt credits Cash in hand and DSR exactly once; admin corrections
  const c=await fixture(),input={...c.input,recipientId:c.i.profile.uid,recipientName:c.i.profile.name,recipientKind:'cash' as const};
  await writeStaffTransfer(c.h.db,c.h.profile,c.id,null,'save',input);let row=await current(c);
  assert.equal((await read(c.a.db,'cashAccounts/cash')).balance,100000);
- await writeStaffTransfer(c.i.db,c.i.profile,c.id,row,'receive');row=await current(c);
+ await assert.rejects(writeStaffTransfer(c.i.db,c.i.profile,c.id,row,'receive'),denied);
+ const {enqueue,decide}=await import('../lib/approval-writes'),id=randomUUID();
+ paths.add('approvalRequests/'+id);
+ await enqueue(c.i.db,c.i.profile.uid,{kind:'handover',transferId:row.id,id,version:row.version,amount:row.amount,date:row.date,note:row.note,senderId:row.senderId});
+ await decide(c.a.db,c.a.profile,id,{id,...await read(c.a.db,'approvalRequests/'+id)} as import('../lib/approval').Approval,true);
+ row=await current(c);
  assert.equal((await read(c.a.db,'cashAccounts/cash')).balance,130000);
  await writeStaffTransfer(c.a.db,c.a.profile,c.id,row,'save',{...input,amount:20000,date:addDays(today(),-1)},'Reconciled counted cash');
  const corrected=await current(c);assert.equal(corrected.amount,20000);assert.equal(corrected.receivedAmount,30000);assert.equal(corrected.receivedBy,c.i.profile.uid);

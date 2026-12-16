@@ -1,3 +1,4 @@
+import {postTransaction} from './post-transaction';
 import {officeAfter} from './stock-locations';
 import {returnEffect} from './sale-return';
 import {isCustomer} from './customers';
@@ -24,12 +25,12 @@ export function stockOperation(tx:Transaction,db:Firestore,uid:string,id:string,
  for(const [productId,book] of books){const {id:_,...before}=products.get(productId)!,after={...before,...(before.officePieces!==undefined||officeDeltas.has(productId)?{officePieces:officeAfter(before,stockPieces(book),officeDeltas.get(productId)??0)}:{}),fifo:book,quantityPieces:stockPieces(book),costPaisa:averageCost(book),costBasis:'piece' as const,inventoryVerified:false,version:before.version+1,lastMovementId:id,operationTradeId:id,updatedAt:serverTimestamp(),updatedBy:uid};states[productId]={before,after};tx.set(doc(db,'inventoryProducts',productId),after);const {id:_viewId,...view}=inventoryView({id:productId,...after});tx.set(doc(db,'inventoryViews',productId),view);}
  tx.set(doc(db,'inventoryOperations',id),{kind,products:states,productIds:[...books.keys()],...extra,createdBy:uid,createdAt:serverTimestamp()});
 }
-export async function saveStockSale(db:Firestore,uid:string,input:Entry,expected:Entry|null,context:BalanceContext,recovery?:Entry,onlineRecovery?:Entry){
+export async function saveStockSale(db:Firestore,uid:string,input:Entry,expected:Entry|null,context:BalanceContext,recovery?:Entry,onlineRecovery?:Entry,outer?:import('./firestore').Transaction){
  if(input.date<'2026-11-28'||input.date>today()||!['sale','cash-sale'].includes(input.type))throw Error('Choose a stock-sale date on or after 28 November 2026, no later than today.');
  if(onlineRecovery&&!recovery)throw Error('The cash part of this recovery is missing.');
  if(recovery){if(expected)throw Error('Edit each saved entry separately.');validateVisit(input,recovery,onlineRecovery);}
  const operationId=doc(collection(db,'inventoryOperations')).id;
- await runTransaction(db,async tx=>{
+ await postTransaction(outer,db,async tx=>{
   const ref=doc(db,'entries',input.id),[profile,account,snapshot,recoverySnapshot,onlineSnapshot]=await Promise.all([tx.get(doc(db,'users',uid)),tx.get(doc(db,'retailers',input.retailerId)),tx.get(ref),recovery?tx.get(doc(db,'entries',recovery.id)):Promise.resolve(null),onlineRecovery?tx.get(doc(db,'entries',onlineRecovery.id)):Promise.resolve(null)]);
   if(!profile.data()?.active)throw Error('An active account is required.');const role=profile.data()!.role;if(!account.exists())throw Error('Account unavailable.');if(isCustomer(account.data() as {accountType?:'customer'})&&(!hasAdminPermissions(role)))throw Error('Only admin and accountant can post customer sales.');if(recovery&&!hasAdminPermissions(role))throw Error('Use pending visit submission for salesperson entries.');
   const current=snapshot.exists()?decodeEntry(snapshot.data(),snapshot.id):null;

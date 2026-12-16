@@ -1,4 +1,5 @@
 'use client';
+import {enqueue} from '@/lib/approval-writes';
 import {useEffect,useRef,useState} from 'react';
 import {ArrowLeft,Plus,Wallet,X} from 'lucide-react';
 import {doc,collection} from '@/lib/firestore';
@@ -25,7 +26,7 @@ export default function RetailerVisit({recentEntries,retailer,balance,context,re
  const {profile,scope}=useAccount(),viewport=useKeyboardViewport(),key=accountStorageKey(scope,'visit-draft-v1:'+retailer.id);
  const [draft,setDraft]=useState<Draft>(()=>load(key)??{id:doc(collection(db,'entries')).id,createdAt:new Date().toISOString(),amount:'',date:today(),recoveryPayment:'cash',salePayment:'cash',saleType:'sale',items:[]});
  const [step,setStep]=useState<'recovery'|'choice'|'sale'>('choice'),[busy,setBusy]=useState(false),[error,setError]=useState(''),[draftSaved,setDraftSaved]=useState(true),inFlight=useRef(false);
- const duplicate=useDuplicateTransaction(scope,recentEntries),saleNumber=usePreparedNumber(profile.uid,scope,draft.id,draft.saleType,recorderName(profile)),recoveryNumber=usePreparedNumber(profile.uid,scope,visitRecoveryId(draft.id),'recovery',recorderName(profile)),onlineNumber=usePreparedNumber(profile.uid,scope,splitRecoveryId(visitRecoveryId(draft.id)),'recovery',recorderName(profile),!!draft.splitRecovery?.enabled);
+ const duplicate=useDuplicateTransaction(scope,recentEntries),saleNumber=usePreparedNumber(profile.uid,scope,draft.id,draft.saleType,recorderName(profile),profile.role!=='accountant'),recoveryNumber=usePreparedNumber(profile.uid,scope,visitRecoveryId(draft.id),'recovery',recorderName(profile),profile.role!=='accountant'),onlineNumber=usePreparedNumber(profile.uid,scope,splitRecoveryId(visitRecoveryId(draft.id)),'recovery',recorderName(profile),profile.role!=='accountant'&&!!draft.splitRecovery?.enabled);
  const set=<K extends keyof Draft>(field:K,value:Draft[K])=>setDraft(d=>({...d,[field]:value}));
  useEffect(()=>{try{localStorage.setItem(key,JSON.stringify(draft));setDraftSaved(true);}catch{setDraftSaved(false);}},[key,draft]);
  function restore(){try{const current=load(key);if(!current||current.id===draft.id)localStorage.setItem(key,JSON.stringify(draft));}catch{}}
@@ -33,14 +34,14 @@ export default function RetailerVisit({recentEntries,retailer,balance,context,re
   const amount=parseAmount(draft.amount),discountPaisa=parseDiscount(draft.discount??''),bill=saleTotal(draft.items,discountPaisa);if(!paymentAccountId(draft.recoveryPayment)||draft.saleType==='cash-sale'&&!paymentAccountId(draft.salePayment))throw Error('Choose the receiving account.');
   if(draft.date<retailer.asOf||draft.date<'2026-11-28'||draft.date>today())throw Error('Choose a valid entry date.');
   if(hasAdminPermissions(profile.role)&&(!navigator.onLine||!ready))throw Error('Connect and wait for ledger sync before posting this visit.');
-  const recoveryId=visitRecoveryId(draft.id),saleReference=referenceFields(await saleNumber()),recoveryReference=referenceFields(await recoveryNumber());
+  const recoveryId=visitRecoveryId(draft.id),saleReference=(profile.role==='accountant'?{}:referenceFields(await saleNumber())),recoveryReference=(profile.role==='accountant'?{}:referenceFields(await recoveryNumber()));
   const common={...(!hasAdminPermissions(profile.role)?{cashCustody:'staff' as const}:{}),retailerId:retailer.id,date:draft.date,createdAt:draft.createdAt,note:'',dueDate:'',createdBy:profile.uid,createdName:recorderName(profile),createdRole:profile.role,status:hasAdminPermissions(profile.role)?'approved' as const:'pending' as const};
   const parts=draft.splitRecovery?.enabled?splitAmounts(amount,draft.splitRecovery):null;
   const recovery:Entry={...common,...recoveryReference,id:recoveryId,type:'recovery',amount:parts?.cash??amount,paymentAccount:parts?'cash':draft.recoveryPayment,customerBalanceBefore:balance,customerBalanceAfter:balance-(parts?.cash??amount)};
-  const online:Entry|undefined=parts?{...common,...referenceFields(await onlineNumber()),id:splitRecoveryId(recoveryId),type:'recovery',amount:parts.online,paymentAccount:parts.account,customerBalanceBefore:balance-parts.cash,customerBalanceAfter:balance-amount}:undefined;
+  const online:Entry|undefined=parts?{...common,...(profile.role==='accountant'?{}:referenceFields(await onlineNumber())),id:splitRecoveryId(recoveryId),type:'recovery',amount:parts.online,paymentAccount:parts.account,customerBalanceBefore:balance-parts.cash,customerBalanceAfter:balance-amount}:undefined;
   const sale:Entry={...common,...saleReference,id:draft.id,type:draft.saleType,items:draft.items,amount:bill,discountPaisa,customerBalanceBefore:balance-amount,customerBalanceAfter:balance-amount+(draft.saleType==='sale'?bill:0),...(draft.saleType==='cash-sale'?{paymentAccount:draft.salePayment as PaymentAccountId}:{})};
   if(!await duplicate.check([sale,recovery,...(online?[online]:[])])){inFlight.current=false;setBusy(false);return;}
-  if(hasAdminPermissions(profile.role))await saveStockSale(db,profile.uid,sale,null,context,recovery,online);
+  if(profile.role==='accountant'){await enqueue(db,profile.uid,{kind:'ledger',rows:online?[sale,recovery,online]:[sale,recovery]});try{localStorage.removeItem(key);}catch{}onClose();return;}else if(hasAdminPermissions(profile.role))await saveStockSale(db,profile.uid,sale,null,context,recovery,online);
   else void createPendingVisit(db,profile.uid,profile.role,sale,recovery,online).catch(reason=>{duplicate.rollback();restore();onFailed([sale.id,recovery.id,...(online?[online.id]:[])],reason instanceof Error?reason.message:'Visit failed to sync.');});
   try{localStorage.removeItem(key);}catch{}onSaved(sale,recovery,online);
  }catch(reason){duplicate.rollback();inFlight.current=false;setBusy(false);setError(reason instanceof Error?reason.message:'Could not save this visit.');}}

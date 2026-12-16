@@ -59,14 +59,14 @@ test('a valid private correction must atomically publish the exact cost-free sto
  assert.equal((await product(c.db,c.id)).quantityPieces,24);await saveInventoryProduct(c.db,c.uid,c.id,1,{...c.p,quantityPieces:21});assert.equal((await getDocFromServer(doc(c.db,'inventoryViews',c.id))).data()!.quantityPieces,21);
 });
 
-test('admin and accountant toggle frequently used with audited safe views while preserving verified FIFO stock; salespeople cannot change it',async()=>{
+test('only admins toggle frequently used with audited safe views while preserving verified FIFO stock; salespeople cannot change it',async()=>{
  const c=await setup();await saveInventoryProduct(c.db,c.uid,c.id,0,c.p);await saveInventoryProduct(c.db,c.uid,c.id,1,{...c.p,inventoryVerified:true});
  const fifo={layers:[{id:'opening',date:'2026-11-28',pieces:24,costPaisa:296280}],totalCostPaisa:296280};await owner('/inventoryProducts/'+c.id+'?updateMask.fieldPaths=fifo','PATCH',{fields:fields({fifo})});const before=await product(c.db,c.id);
  await setInventoryFrequentlyUsed(c.db,c.uid,c.id,2,true);const after=await product(c.db,c.id);assert.equal(after.frequentlyUsed,true);assert.equal(after.inventoryVerified,true);assert.deepEqual(after.fifo,before.fifo);assert.equal(after.costPaisa,before.costPaisa);assert.equal(after.quantityPieces,before.quantityPieces);assert.equal(after.version,3);
  const sales=await client('salesman'),view=(await getDocFromServer(doc(sales.db,'inventoryViews',c.id))).data()!;assert.equal(view.frequentlyUsed,true);assert.equal('costPaisa' in view,false);assert.equal('fifo' in view,false);
  for(const role of ['salesman','zic-salesperson']){const member=await client(role);await assert.rejects(setInventoryFrequentlyUsed(member.db,member.uid,c.id,3,false),denied);await assert.rejects(updateDoc(doc(member.db,'inventoryViews',c.id),{frequentlyUsed:false}),denied);}
  await setInventoryFrequentlyUsed(c.db,c.uid,c.id,3,false);assert.equal((await product(c.db,c.id)).frequentlyUsed,false);await assert.rejects(setInventoryFrequentlyUsed(c.db,c.uid,c.id,3,true),/changed/);
- const accountant=await client('accountant');await setInventoryFrequentlyUsed(accountant.db,accountant.uid,c.id,4,true);assert.equal((await product(c.db,c.id)).inventoryVerified,true);const audit=(await getDocFromServer(doc(c.db,'inventoryMovements',c.id+'-0000000005'))).data()!;assert.equal('reason' in audit,false);assert.equal(audit.after.frequentlyUsed,true);
+ const accountant=await client('accountant');await assert.rejects(setInventoryFrequentlyUsed(accountant.db,accountant.uid,c.id,4,true));await setInventoryFrequentlyUsed(c.db,c.uid,c.id,4,true);assert.equal((await product(c.db,c.id)).inventoryVerified,true);const audit=(await getDocFromServer(doc(c.db,'inventoryMovements',c.id+'-0000000005'))).data()!;assert.equal('reason' in audit,false);assert.equal(audit.after.frequentlyUsed,true);
 });
 
 test('the retired reason field cannot be reintroduced in an otherwise valid inventory audit',async()=>{
@@ -92,7 +92,7 @@ test('one verification transaction preserves exact legacy text and FIFO and reje
  assert.equal((await getDocFromServer(doc(c.db,'inventoryViews',c.id))).data()!.inventoryVerified,true);
  await assert.rejects(setInventoryVerified(c.db,c.uid,c.id,1,true),/changed/);assert.equal((await product(c.db,c.id)).version,2);
  for(const role of ['salesman','zic-salesperson']){const member=await client(role);await assert.rejects(setInventoryVerified(member.db,member.uid,c.id,2,false),denied);}
- const accountant=await client('accountant');await setInventoryVerified(accountant.db,accountant.uid,c.id,2,false);assert.equal((await product(c.db,c.id)).inventoryVerified,false);await setInventoryVerified(accountant.db,accountant.uid,c.id,3,true);assert.equal((await product(c.db,c.id)).inventoryVerified,true);
+ const accountant=await client('accountant');await assert.rejects(setInventoryVerified(accountant.db,accountant.uid,c.id,2,false));await setInventoryVerified(c.db,c.uid,c.id,2,false);assert.equal((await product(c.db,c.id)).inventoryVerified,false);await setInventoryVerified(c.db,c.uid,c.id,3,true);assert.equal((await product(c.db,c.id)).inventoryVerified,true);
 });
 
 test('verification exposes missing stock data and rejects changes after a concurrent stock correction',async()=>{

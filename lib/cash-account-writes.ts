@@ -1,3 +1,4 @@
+import {postTransaction} from './post-transaction';
 import {validBusinessDate} from './expenses';
 import {isStaffCash,staffReceiptEffect} from './staff-cash-effects';
 import {hasAdminPermissions} from './account-access';
@@ -8,10 +9,10 @@ export function appendReceiptAccounts(writer:{set:(ref:DocumentReference,data:Do
  for(const id of new Set([before,after].filter(isStaffCash).map(entry=>entry!.createdBy!))){const old=staffReceiptEffect(before,id),next=staffReceiptEffect(after,id);writer.set(doc(database,'staffCashAccounts',id),{balance:increment(next.balance-old.balance),pending:increment(next.pending-old.pending),operationKind:'entry',operationId:after.id,updatedBy:uid,updatedAt:serverTimestamp()},{merge:true});}
  for(const delta of receiptDeltas(before,after))writer.set(doc(database,'cashAccounts',delta.id),{balance:increment(delta.balance),pending:increment(delta.pending),operationKind:'entry',operationId:after.id,updatedBy:uid,updatedAt:serverTimestamp()},{merge:true});
 }
-export async function transferCash(database:Firestore,uid:string,input:{id:string;from:CashAccountId;to:CashAccountId;amount:number;note:string;date?:string}){
+export async function transferCash(database:Firestore,uid:string,input:{id:string;from:CashAccountId;to:CashAccountId;amount:number;note:string;date?:string},outer?:import('./firestore').Transaction){
  const date=input.date??today();if(!validBusinessDate(date))throw Error('Choose a valid transfer date, no later than today.');
  if(input.note.length>1000)throw Error('Use a note with up to 1,000 characters.');
- await runTransaction(database,async tx=>{
+ await postTransaction(outer,database,async tx=>{
   const from=doc(database,'cashAccounts',input.from),to=doc(database,'cashAccounts',input.to),movement=doc(database,'cashMovements',input.id);
   const [profile,source,destination,existing]=await Promise.all([tx.get(doc(database,'users',uid)),tx.get(from),tx.get(to),tx.get(movement)]);
   if(profile.data()?.active!==true||!hasAdminPermissions(profile.data()?.role))throw Error('Only admins can transfer money.');
@@ -45,9 +46,9 @@ export function appendVisitAccounts(writer:Parameters<typeof appendReceiptAccoun
  }else{appendReceiptAccounts(writer,database,null,sale,uid);appendReceiptAccounts(writer,database,null,recovery,uid);}
 }
 
-export async function recordDirectCash(database:Firestore,uid:string,input:{id:string;account:CashAccountId;kind:'deposit'|'withdrawal';amount:number;date:string;note:string}){
+export async function recordDirectCash(database:Firestore,uid:string,input:{id:string;account:CashAccountId;kind:'deposit'|'withdrawal';amount:number;date:string;note:string},outer?:import('./firestore').Transaction){
  if(!cashAccountId(input.account)||!['deposit','withdrawal'].includes(input.kind)||!Number.isSafeInteger(input.amount)||input.amount<1||input.amount>10000000000||!validBusinessDate(input.date)||input.note.length>1000)throw Error('Check the account, date and amount.');
- await runTransaction(database,async tx=>{
+ await postTransaction(outer,database,async tx=>{
   const ref=doc(database,'cashAccounts',input.account),movement=doc(database,'cashMovements',input.id);
   const [profile,account,existing]=await Promise.all([tx.get(doc(database,'users',uid)),tx.get(ref),tx.get(movement)]);
   if(profile.data()?.active!==true||!hasAdminPermissions(profile.data()?.role))throw Error('Only admin and accountant can add or withdraw money.');

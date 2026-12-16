@@ -46,3 +46,9 @@ Stock uses current priced inventory, last available sale and selected-period non
 Versioned analyticsPlans records are separate from all financial journals. Admins control agreements and prior claims. Accountants may update operational tags, orders and forecasts. Sales staff cannot read or write planning records. Server versions prevent stale replacements. Unknown permission grants default to deny. Redundant always-false grants were removed from the production rules and their generated isolated equivalents to conserve compiled size. Test the generated rules and verify acceptance by Firebase before publishing Hosting.
 
 The management Team view can override the staff attribution of each sale or recovery under Supply → Allocate posted transactions. Personal activity remains based on staff-recorded documents. Results show a separate, conditional supplier bridge for qualifying sales or sold FIFO lots. Use non-overlapping schemes and keep unconfirmed benefits outside the accounts.
+
+### Accountant approvals
+
+Imran submits new sales, recoveries, adjustments, stock purchases and location moves, expenses, bank payments, transfers and cash movements for admin review. Use **Transaction approvals** for these submissions and accountant returns. Both admins retain their existing posting permissions. The DSR remains the staff review workflow.
+
+Red figures include requests awaiting approval. Green figures reflect confirmed amounts. A pending credit cannot fund a withdrawal. Rejecting a request removes its projection. The admin posting transaction rechecks balances and inventory, assigns final document numbers and records the review atomically. The request retains the submitter UID and the approved sale or recovery carries it for attribution. Sale returns use the existing pending return records. Only admins can edit posted records. Connect to submit requests and to review them.

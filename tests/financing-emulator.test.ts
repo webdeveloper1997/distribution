@@ -33,10 +33,10 @@ test('only admin can create and see assets',async()=>{
  await assert.rejects(setDoc(doc(admin.db,path+'-invalid'),{...asset,worthPaisa:-1}),denied);
 });
 
-test('accountant offsets linked balances atomically with retries, stale previews, role and edit restrictions',async()=>{
+test('admin offsets linked balances atomically with retries, stale previews, role and edit restrictions',async()=>{
  const {linkParties,postOffset,previewOffset,linkedKeys}=await import('../lib/party-offset-writes');
  const {pairId}=await import('../lib/party-offset');
- const c=await client('accountant'),profile={uid:c.uid,name:'Imran',email:'accountant@example.test',active:true,role:'accountant'} as const;
+ const c=await client('admin'),profile={uid:c.uid,name:'Muhammad',email:'accountant@example.test',active:true,role:'admin'} as const;
  const a={kind:'customer',id:prefix+'-buyer',name:'Demo buyer'} as const,b={kind:'vendor',id:prefix+'-supplier',name:'Demo supplier'} as const,r={kind:'retailer',id:prefix+'-shop',name:'Demo shop'} as const;
  async function fixture(path:string,data:Record<string,unknown>){paths.add(path);await owner(path,'PATCH',{fields:fields(data)});}
  const ledger={opening:[50000000,0,0,0],asOf:today(),phone:'',notes:'',location:'',area:'',source:'manual'};
@@ -62,7 +62,7 @@ test('accountant offsets linked balances atomically with retries, stale previews
 });
 
 test('vendor adjustments require a reason and post once with an atomic balance change',async()=>{
- const {adjustVendorBalance}=await import('../lib/vendor-writes'),c=await client('accountant'),id=prefix+'-adjustable';
+ const {adjustVendorBalance}=await import('../lib/vendor-writes'),c=await client('admin'),id=prefix+'-adjustable';
  const path='vendors/'+id;paths.add(path);const vendor={id,name:'Fixture supplier',phone:'',contacts:[],version:1,balancePaisa:80000,deleted:false};
  await owner(path,'PATCH',{fields:fields(vendor)});
  const input={id:prefix+'-adjustment',date:today(),amount:-90000,reason:'Supplier balance reconciliation'};paths.add('vendorEntries/'+input.id);
@@ -74,7 +74,7 @@ test('vendor adjustments require a reason and post once with an atomic balance c
  await assert.rejects(adjustVendorBalance(c.db,c.uid,vendor,{...input,id:prefix+'-stale'}),/changed/);
  await assert.rejects(updateDoc(doc(c.db,'vendorEntries',input.id),{note:'Changed'}),denied);
  for(const role of ['accountant','salesman']){
-  const actor=role==='accountant'?c:await client(role),batch=writeBatch(actor.db),entryId=prefix+'-invalid-'+role;paths.add('vendorEntries/'+entryId);
+  const actor=await client(role),batch=writeBatch(actor.db),entryId=prefix+'-invalid-'+role;paths.add('vendorEntries/'+entryId);
   batch.set(doc(actor.db,'vendorEntries',entryId),{vendorId:id,kind:'adjustment',amount:100,date:today(),note:role==='accountant'?'  ':'Reason',balanceBefore:-10000,balanceAfter:-9900,createdBy:actor.uid,createdName:role==='accountant'?'Imran':'Tajammul',createdAt:serverTimestamp()});
   batch.update(doc(actor.db,path),{balancePaisa:-9900,lastEntryId:entryId,version:3,updatedBy:actor.uid,updatedAt:serverTimestamp()});
   await assert.rejects(batch.commit(),denied);
@@ -100,7 +100,7 @@ test('family balance-only payment and further borrowing leave cash untouched',as
   assert.equal((await read(c.db,'financeEntries/'+entry.id)).account,'');
  }
 });
-test('accountant can manage bank financing but cannot read or create family records',async()=>{
+test('accountant can read bank financing but cannot read or create family records',async()=>{
  const admin=await client(),c=await client('accountant'),a=input();
  for(const table of ['financeAccounts','financeEntries'])await assert.rejects(getDocsFromServer(collection(c.db,table)),denied);
  await createFinance(admin.db,admin.uid,a,'');
@@ -108,21 +108,22 @@ test('accountant can manage bank financing but cannot read or create family reco
  await assert.rejects(read(c.db,'financeEntries/0000000000000-opening-'+a.id),denied);
  await assert.rejects(createFinance(c.db,c.uid,input(),''),denied);
  const bank=input({group:'bank',kind:'murabaha'});
- await createFinance(c.db,c.uid,bank,'');
+ await assert.rejects(createFinance(c.db,c.uid,bank,''),denied);await createFinance(admin.db,admin.uid,bank,'');
  await cash('albaraka-ct',5000);
- await payFinance(c.db,c.uid,await read(c.db,'financeAccounts/'+bank.id),payment(100,'albaraka-ct'));
+ await assert.rejects(payFinance(c.db,c.uid,await read(c.db,'financeAccounts/'+bank.id),payment(100,'albaraka-ct')),denied);
+ await payFinance(admin.db,admin.uid,await read(c.db,'financeAccounts/'+bank.id),payment(100,'albaraka-ct'));
  for(const [table,key,val] of [['financeAccounts','group','bank'],['financeEntries','financeId',bank.id]]){
   assert.ok((await getDocsFromServer(query(collection(c.db,table),where(key,'==',val)))).size);
  }
 });
-test('only admin sets incentive rules, managers share operations and stale versions fail',async()=>{
+test('only admin sets incentive rules, managers can view operations and stale versions fail',async()=>{
  const a=await client(),c=await client('accountant'),s=await client('salesman'),z=await client('zic-salesperson');
  const plan='analyticsPlans/'+prefix,op='analyticsPlans/op-'+prefix;
  paths.add(plan);paths.add(op);
  const save=(actor:typeof a,path:string,version=1)=>setDoc(doc(actor.db,path),{body:'{}',version,by:actor.uid,at:serverTimestamp()});
  await assert.rejects(save(c,plan),denied);
- await save(a,plan);
- await save(c,op);
+ await assert.rejects(save(c,op),denied);await save(a,op);
+ await save(a,plan);await assert.rejects(save(a,op),denied);
  await assert.rejects(save(c,op),denied);
  await save(a,op,2);
  for(const actor of [s,z]){

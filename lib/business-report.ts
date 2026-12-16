@@ -47,8 +47,8 @@ export function businessReport(data:ReportInput){
   if(e.type==='adjustment'){adjustments.push(e);continue;}
   if(!['sale','cash-sale','sale-return','recovery'].includes(e.type))continue;
   const refund=e.type==='sale-return',sale=e.type==='sale'||e.type==='cash-sale';
-  const recorder=staff.get(e.createdBy||'')||e.createdName?.trim()||'Unassigned';
-  const owner=((sale||refund)&&customers.has(e.retailerId))||(e.createdRole==='accountant'&&/^imran\b/i.test(recorder))?'Imran':recorder;
+  const recorder=staff.get(e.submittedBy||e.createdBy||'')||e.createdName?.trim()||'Unassigned';
+  const owner=((sale||refund)&&customers.has(e.retailerId))||!!e.submittedBy||(e.createdRole==='accountant'&&/^imran\b/i.test(recorder))?'Imran':recorder;
   const person=row(team,data.attribution?.get(e.id)||owner);
   if(e.type==='recovery'){total.received+=e.amount;person.received+=e.amount;continue;}
   invoices.push(e);

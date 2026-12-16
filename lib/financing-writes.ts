@@ -1,3 +1,4 @@
+import {postTransaction} from './post-transaction';
 import {doc,runTransaction,serverTimestamp,increment,type Firestore} from './firestore';
 import {hasAdminPermissions} from './account-access';
 import {cashAccountId,type CashAccountId} from './cash-accounts';
@@ -14,9 +15,9 @@ export async function createFinance(db:Firestore,uid:string,input:FinanceAccount
  });
 }
 function postCash(tx:any,db:Firestore,uid:string,id:string,financeId:string,delta:number,account:CashAccountId,date:string,note:string){tx.set(doc(db,'cashAccounts',account),{balance:increment(delta),pending:increment(0),operationKind:'finance',operationId:id,updatedBy:uid,updatedAt:serverTimestamp()},{merge:true});tx.set(doc(db,'cashMovements',id),{kind:'finance',financeId,account,amount:Math.abs(delta),direction:delta<0?'out':'in',date,note,createdBy:uid,createdAt:serverTimestamp()});}
-export async function payFinance(db:Firestore,uid:string,expected:FinanceAccount,input:{id:string;amount:number;increase?:boolean;account:CashAccountId|'';date:string;note:string}){
+export async function payFinance(db:Firestore,uid:string,expected:FinanceAccount,input:{id:string;amount:number;increase?:boolean;account:CashAccountId|'';date:string;note:string},outer?:import('./firestore').Transaction){
  if(input.note.length>1000)throw Error('Use a note of up to 1,000 characters.');
- await runTransaction(db,async tx=>{await manager(tx,db,uid);const ref=doc(db,'financeAccounts',expected.id),snapshot=await tx.get(ref),payment=await tx.get(doc(db,'financeEntries',input.id));
+ await postTransaction(outer,db,async tx=>{await manager(tx,db,uid);const ref=doc(db,'financeAccounts',expected.id),snapshot=await tx.get(ref),payment=await tx.get(doc(db,'financeEntries',input.id));
   if(payment.exists()){const old=payment.data()!;if(old.kind===(input.increase?'increase':expected.direction==='payable'?'payment':'collection')&&old.financeId===expected.id&&old.amount===input.amount&&old.account===input.account&&old.date===input.date&&old.note===input.note)return;throw Error('This payment reference was already used.');}
   if(!snapshot.exists()||snapshot.data()!.version!==expected.version)throw Error('This balance changed. Reopen the account before recording payment.');const current={...snapshot.data(),id:expected.id} as FinanceAccount,result=financePayment(current,input.amount,input.account,input.date,input.increase);
   const cash=input.account?await tx.get(doc(db,'cashAccounts',input.account)):null;

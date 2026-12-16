@@ -40,8 +40,8 @@ test('old pending staff cash transitions once with an audit signal, keeping conf
 test('a stock failure leaves DSR unfinished, preserves successful approvals, and retries never double-deduct stock',async()=>{const {admin,sales,id}=await setup(),brand=prefix+'failure-brand',productId=prefix+'failure-product';await seed('inventoryBrands/'+brand,{name:'Fixture',categoryId:''});await seed('inventoryProducts/'+productId,{name:'Limited stock',brandId:brand,categoryId:'',kind:'fluid',volumeMl:1000,piecesPerCarton:12,quantityPieces:1,costPaisa:500,costBasis:'piece',inventoryVerified:true,reviewNote:'',source:null,version:1,lastMovementId:'opening',createdAt:'opening',createdBy:admin.profile.uid,updatedAt:'opening',updatedBy:admin.profile.uid});paths.add('inventoryViews/'+productId);const rows=[1,2].map(quantity=>{const row={...receipt(sales,id),type:'sale' as const,amount:quantity*1000,items:[makeTradeLine({productId,name:'Limited stock',piecesPerCarton:12,volumeMl:1000,quantityPieces:quantity,priceBasis:'piece',pricePaisa:1000})]};delete row.paymentAccount;row.number=documentNumber('sale',row.id,today());paths.add('saleCosts/'+row.id);return row;});for(const row of rows)await post(sales,row);const before=await read(admin.db,'settlementReports/'+today());await assert.rejects(approveDay(admin.db,admin.profile,today(),rows,[],[]),/Insufficient/);assert.equal((await read(admin.db,'entries/'+rows[0].id)).status,'approved');assert.equal((await read(admin.db,'entries/'+rows[1].id)).status,'pending');assert.equal((await read(admin.db,'inventoryProducts/'+productId)).quantityPieces,0);assert.equal((await read(admin.db,'settlementReports/'+today()))?.version,before?.version);await assert.rejects(approveDay(admin.db,admin.profile,today(),rows,[],[]),/Insufficient/);assert.equal((await read(admin.db,'inventoryProducts/'+productId)).quantityPieces,0);});
 
 test('DSR explicitly verifies staff expenses before collection approval; managers post approved expenses immediately',async()=>{
- for(const role of ['admin','accountant']){
-  const {admin,sales,other,id,food,salary}=await setup(),manager=role==='admin'?admin:await client('accountant'),submitter=role==='admin'?sales:other;
+ for(const first of [true,false]){
+  const {admin,sales,other,id,food,salary}=await setup(),manager=admin,submitter=first?sales:other;
   await owner('cashAccounts/cash','PATCH',{fields:fields({balance:10000,pending:0,openingSet:true})});await owner('staffCashAccounts/'+submitter.profile.uid,'PATCH',{fields:fields({balance:0,pending:0})});await remember('settlementReports/'+today());
   const cash=receipt(submitter,id,'cash',10000);await post(submitter,cash);const staffExpense=expense(submitter,food);await submitStaffExpense(submitter.db,submitter.profile,staffExpense);
   const company=expense(manager,salary,true);await writeExpense(manager.db,manager.profile,{...company,status:'pending'},null);const companyApproved=await read(manager.db,'expenses/'+company.id);assert.equal(companyApproved.status,'approved');assert.equal((await read(manager.db,'cashAccounts/cash')).balance,9500);
@@ -97,8 +97,8 @@ test('salary source correction restores petty cash, charges cash once and retain
 
 test('customer openings are one-time, signalled, audited and do not move bank money or enter DSR',async()=>{
  const {makeCustomer}=await import('../lib/customers'),{setCustomerOpeningBalance}=await import('../lib/customer-opening-writes'),{ledger}=await import('../lib/ledger'),{admin}=await setup(),accountant=await client('accountant'),customerId=prefix+'opening-customer',customer=makeCustomer({name:'Opening customer fixture',phone:''},customerId),{id:_,...data}=customer;paths.add('retailers/'+customerId);await setDoc(doc(admin.db,'retailers',customerId),data);
- const bankBefore=(await read(admin.db,'cashAccounts/albaraka-ct')).balance;await setCustomerOpeningBalance(accountant.db,accountant.profile,customer,17447000);const after=await read(admin.db,'retailers/'+customerId);assert.deepEqual(after.opening,[17447000,0,0,0]);assert.equal(after.customerOpening.createdName,accountant.profile.name);assert.equal(after.customerOpening.amountPaisa,17447000);assert.equal(after.customerOpening.date,customer.asOf);assert.ok(after.ledgerUpdatedAt);assert.equal((await read(admin.db,'cashAccounts/albaraka-ct')).balance,bankBefore);
- const {cashCustody,...payment}={...receipt(admin,customerId,'albaraka-ct',10000000),status:'approved' as const,customerBalanceBefore:17447000,customerBalanceAfter:7447000};await post(admin,payment);assert.equal((await read(admin.db,'cashAccounts/albaraka-ct')).balance,bankBefore+10000000);assert.equal(ledger({...after,id:customerId},[payment],today()).balance,7447000);await setCustomerOpeningBalance(accountant.db,accountant.profile,customer,17447000);assert.equal((await read(admin.db,'cashAccounts/albaraka-ct')).balance,bankBefore+10000000);await assert.rejects(setCustomerOpeningBalance(admin.db,admin.profile,customer,17447001),/already recorded/);await assert.rejects(updateDoc(doc(admin.db,'retailers',customerId),{opening:[1,0,0,0],ledgerUpdatedAt:serverTimestamp()}),denied);await assert.rejects(approveEntries(admin.db,admin.profile.uid,[payment]),/Only retailer transactions/);
+ const bankBefore=(await read(admin.db,'cashAccounts/albaraka-ct')).balance;await assert.rejects(setCustomerOpeningBalance(accountant.db,accountant.profile,customer,17447000),denied);await setCustomerOpeningBalance(admin.db,admin.profile,customer,17447000);const after=await read(admin.db,'retailers/'+customerId);assert.deepEqual(after.opening,[17447000,0,0,0]);assert.equal(after.customerOpening.createdName,'Muhammad');assert.equal(after.customerOpening.amountPaisa,17447000);assert.equal(after.customerOpening.date,customer.asOf);assert.ok(after.ledgerUpdatedAt);assert.equal((await read(admin.db,'cashAccounts/albaraka-ct')).balance,bankBefore);
+ const {cashCustody,...payment}={...receipt(admin,customerId,'albaraka-ct',10000000),status:'approved' as const,customerBalanceBefore:17447000,customerBalanceAfter:7447000};await post(admin,payment);assert.equal((await read(admin.db,'cashAccounts/albaraka-ct')).balance,bankBefore+10000000);assert.equal(ledger({...after,id:customerId},[payment],today()).balance,7447000);await setCustomerOpeningBalance(admin.db,admin.profile,customer,17447000);assert.equal((await read(admin.db,'cashAccounts/albaraka-ct')).balance,bankBefore+10000000);await assert.rejects(setCustomerOpeningBalance(admin.db,admin.profile,customer,17447001),/already recorded/);await assert.rejects(updateDoc(doc(admin.db,'retailers',customerId),{opening:[1,0,0,0],ledgerUpdatedAt:serverTimestamp()}),denied);await assert.rejects(approveEntries(admin.db,admin.profile.uid,[payment]),/Only retailer transactions/);
 });
 
 test('customer opening creation validates attribution and staff cannot set or spoof balances',async()=>{
@@ -123,7 +123,7 @@ test('confirmed Shahid receipt credits first Albaraka once and uses a unique cla
 });
 
 test('received staff-to-staff cash clears the sender DSR without a zero receipt and ignores next-day collections',async()=>{
- for(const role of ['admin','accountant']){
+ for(const role of ['admin']){
   const {admin,sales,other,id}=await setup(),manager=role==='admin'?admin:await client(role),date=addDays(today(),-1);
   await remember('settlementReports/'+date);
   await owner('retailers/'+id,'PATCH',{fields:fields({name:'Transfer DSR fixture',area:'',phone:'',location:'',opening:[0,0,0,0],asOf:date,ledgerUpdatedAt:'fixture'})});
@@ -147,7 +147,7 @@ test('received staff-to-staff cash clears the sender DSR without a zero receipt 
 });
 
 test('DSR saving cannot allocate next-day staff cash to an earlier date, including old drafts and concurrent receipts',async()=>{
- for(const role of ['admin','accountant']){
+ for(const role of ['admin']){
   const {admin,sales,other,id,food}=await setup(),manager=role==='admin'?admin:await client(role),first=addDays(today(),-2),second=addDays(today(),-1);
   for(const staff of [sales,other])await owner('staffCashAccounts/'+staff.profile.uid,'PATCH',{fields:fields({balance:0,pending:0})});
   await owner('retailers/'+id,'PATCH',{fields:fields({name:'Two-date cash fixture',area:'',phone:'',location:'',opening:[0,0,0,0],asOf:first,ledgerUpdatedAt:'fixture'})});
@@ -223,12 +223,13 @@ test('DSR verifies fixed net cash and opens the report before manager receipt, w
  assert.equal(reportMatches(report,[approved],[approvedExpense],[]),true);
  await assert.rejects(getDocFromServer(doc(sales.db,'dsrCashRequests',requestId)),denied);
  await assert.rejects(updateDoc(doc(accountant.db,'dsrCashRequests',requestId),{amount:1}),denied);
- await answerDSRCash(accountant.db,accountant.profile,request,false);
+ await assert.rejects(answerDSRCash(accountant.db,accountant.profile,request,false),denied);
+ await answerDSRCash(admin.db,admin.profile,request,false);
  const declined=await read(admin.db,'dsrCashRequests/'+requestId);assert.equal(declined.status,'not-received');
  assert.equal((await read(admin.db,'cashAccounts/cash')).balance,cashBefore);
  const attempts=await Promise.allSettled([answerDSRCash(accountant.db,accountant.profile,declined,true),answerDSRCash(admin.db,admin.profile,declined,true)]);
  if(attempts.every(attempt=>attempt.status==='rejected'))throw new AggregateError(attempts.map(attempt=>attempt.status==='rejected'?attempt.reason:null),'Both receipt attempts failed.');
- await answerDSRCash(accountant.db,accountant.profile,declined,true);
+ await answerDSRCash(admin.db,admin.profile,declined,true);
  const received=await read(admin.db,'dsrCashRequests/'+requestId),handover=await read(admin.db,'cashHandovers/'+receiptId);
  assert.equal(received.status,'received');assert.equal(handover.amount,1800000);assert.equal(received.receivedBy,handover.createdBy);
  assert.equal((await read(admin.db,'cashAccounts/cash')).balance,cashBefore+1800000);assert.equal((await read(admin.db,'staffCashAccounts/'+sales.profile.uid)).balance,0);

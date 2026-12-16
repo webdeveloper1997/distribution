@@ -56,7 +56,7 @@ test('account activity lists named staff only in the admin section',()=>{const a
 
 test('member menu exposes inventory while keeping all management sections admin-only',()=>{for(const role of ['salesman','zic-salesperson']){const menu=render(role,{adminMenuOpen:true});assert.match(menu,/Open menu/);assert.match(menu,/>Inventory</);assert.match(menu,/>Expenses</);assert.doesNotMatch(menu,/Manage tags|Cash and accounts|Account activity|Route Management|Profit &amp; Loss|>Vendors</);const inventory=render(role,{adminSection:'inventory'});assert.match(inventory,/<h1>Inventory/);assert.match(inventory,/Read-only/);assert.doesNotMatch(inventory,/Brands &amp; categories/);}});
 
-test('accountant sees management and verification but never staff online activity',()=>{const menu=render('accountant',{adminMenuOpen:true});for(const label of ['Manage tags','Cash and accounts','Settings','Vendors','Inventory'])assert.match(menu,new RegExp(label));assert.doesNotMatch(menu,/>Account activity<|>Test workspace</);assert.doesNotMatch(render('accountant',{adminSection:'account-activity'}),/Last confirmed app connection|<h1>Account activity/);const retailer=render('accountant',{selected:'shop'});assert.match(retailer,/aria-label="More account actions"/);assert.match(retailer,/aria-label="Adjust balance"/);assert.doesNotMatch(retailer,/>Edit contact<|> Adjustment</);assert.match(render('accountant',{tab:'dsr'}),/Daily Sales Report/);});
+test('accountant sees management and verification but never staff online activity',()=>{const menu=render('accountant',{adminMenuOpen:true});for(const label of ['Transaction approvals','Cash and accounts','Settings','Vendors','Inventory'])assert.match(menu,new RegExp(label));assert.doesNotMatch(menu,/>Account activity<|>Test workspace</);assert.doesNotMatch(render('accountant',{adminSection:'account-activity'}),/Last confirmed app connection|<h1>Account activity/);const retailer=render('accountant',{selected:'shop'});assert.match(retailer,/aria-label="More account actions"/);assert.match(retailer,/aria-label="Adjust balance"/);assert.doesNotMatch(retailer,/>Edit contact<|> Adjustment</);assert.match(render('accountant',{tab:'dsr'}),/Daily Sales Report/);});
 
 test('sale, recovery and combined receipts choose their document and expose image sharing and printing',()=>{
  render('salesman');const retailer={id:'shop',name:'Fixture shop',phone:''},common={retailerId:'shop',createdBy:'fixture-user',createdName:'Tajammul',createdAt:'2026-11-29T10:00:00Z',date:'2026-11-29',status:'pending',amount:2000,customerBalanceBefore:10000,note:'',dueDate:''},sale={...common,id:'visit',type:'sale',number:'INV-001000'},recovery={...common,id:'visit-recovery',type:'recovery',number:'REC-001000'};
@@ -65,8 +65,9 @@ test('sale, recovery and combined receipts choose their document and expose imag
  }
 });
 
-test('admin and accountant can choose a retailer start date without an opening debt',()=>{
- for(const role of ['admin','accountant']){
+test('only admins can set a retailer start date',()=>{
+ assert.doesNotMatch(render('accountant',{addingRetailer:true}),/aria-label="New retailer"/);
+ for(const role of ['admin']){
   const html=render(role,{addingRetailer:true});
   assert.match(html,/aria-label="New retailer"/);
   assert.match(html,/<input[^>]*aria-label="Retailer start date"[^>]*required=""[^>]*type="date"/);
@@ -78,7 +79,7 @@ test('admin and accountant can choose a retailer start date without an opening d
 
 test('DSR and expense panels expose explicit verification only to managers',()=>{
  const expenses=[{id:'pending',date:'2026-11-30',createdAt:'now',createdBy:'fixture-user',createdName:'Tajammul',staffName:'Tajammul',account:'staff',categoryName:'Food',description:'Lunch fixture',amount:500,status:'pending'},{id:'approved',date:'2026-11-30',createdAt:'now',createdBy:'fixture-user',createdName:'Muhammad',account:'cash',categoryName:'Food',description:'Approved meal',amount:700,status:'approved'}],data={expenses,categories:[{id:'food',active:true}],loaded:true,ready:true,error:'',retry:()=>{}};
- for(const role of ['admin','accountant','salesman','zic-salesperson']){render(role);const html=renderToStaticMarkup(React.createElement(ExpensePanel,{date:'2026-11-30',data}));assert.match(html,/Pending verification/);if(['admin','accountant'].includes(role))assert.equal((html.match(/>Verify expense</g)||[]).length,1);else assert.doesNotMatch(html,/>Verify expense<|>Cancel</);}
+ for(const role of ['admin','accountant','salesman','zic-salesperson']){render(role);const html=renderToStaticMarkup(React.createElement(ExpensePanel,{date:'2026-11-30',data}));assert.match(html,/Pending verification/);if(role==='admin')assert.equal((html.match(/>Verify expense</g)||[]).length,1);else assert.doesNotMatch(html,/>Verify expense<|>Cancel</);}
 });
 
 test('staff activity excludes customers even if a broad former cache reaches the UI',()=>{

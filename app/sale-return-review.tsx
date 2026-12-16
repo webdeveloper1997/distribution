@@ -10,7 +10,7 @@ import {freshBalanceContext} from '@/lib/settlement-writes';
 import type {ReturnDetails} from '@/lib/sale-return';
 import {useAccount} from './auth-gate';
 export default function SaleReturnReview({entry,controls=false}:{entry:Entry;controls?:boolean}){
- const {profile}=useAccount(),manage=hasAdminPermissions(profile.role),[details,setDetails]=useState<ReturnDetails|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+ const {profile}=useAccount(),manage=profile.role==='admin',[details,setDetails]=useState<ReturnDetails|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  useEffect(()=>{let active=true;setDetails(null);setError('');if(manage)void getDoc(doc(db,'saleReturnDetails',entry.id)).then(s=>{if(active&&s.exists())setDetails(s.data() as ReturnDetails);}).catch(()=>{if(active)setError('Return cost details unavailable. Reconnect before approval.');});return()=>{active=false;};},[entry.id,manage]);
  const info=entry.returnInfo;if(!info)return null;
  async function review(decision:'approved'|'cancelled'){if(busy||!confirm(decision==='approved'?'Approve this return and confirm its stock, credit or refund?':'Cancel this return and remove its provisional effects?'))return;setBusy(true);setError('');try{await reviewReturn(db,profile.uid,entry,decision,decision==='approved'?await freshBalanceContext(db,entry):undefined);}catch(e){setError((e as Error).message);}finally{setBusy(false);}}

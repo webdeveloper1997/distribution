@@ -1,5 +1,4 @@
 import {reviewReturn} from './sale-return-writes';
-import {hasAdminPermissions} from './account-access';
 import {doc,runTransaction,serverTimestamp,type Firestore} from './firestore';
 import {appendReceiptAccounts} from './cash-account-writes';
 import {sameEntryVersion} from './entry-edit';
@@ -14,7 +13,7 @@ export async function reviewEntry(database:Firestore,uid:string,expected:Entry,d
  await runTransaction(database,async transaction=>{
   const ref=doc(database,'entries',expected.id),account=doc(database,'retailers',expected.retailerId);
   const [profile,snapshot,retailer]=await Promise.all([transaction.get(doc(database,'users',uid)),transaction.get(ref),transaction.get(account)]);
-  if(profile.data()?.active!==true||!hasAdminPermissions(profile.data()?.role))throw Error('Only an active admin can verify entries.');
+  if(profile.data()?.active!==true||profile.data()?.role!=='admin')throw Error('Only an active admin can verify entries.');
   if(!snapshot.exists()||!retailer.exists())throw Error('This entry or retailer no longer exists.');
   const current=decodeEntry(snapshot.data(),snapshot.id);
   if(current.status!=='pending'||!sameEntryVersion(current,expected))throw Error('This entry changed or was already reviewed. Refresh and review it again.');

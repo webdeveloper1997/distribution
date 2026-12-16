@@ -1,3 +1,4 @@
+import {postTransaction} from './post-transaction';
 import {adjustmentBalance,type VendorAdjustment} from './vendor-adjustment';
 import {vendorPurchaseEffect,type VendorPurchasePayment} from './vendor-purchase';
 import {validateVendorOpening,vendorOpeningEntryId,type VendorOpening} from './vendor-opening';
@@ -19,12 +20,12 @@ export async function setVendorOpeningBalance(db:Firestore,uid:string,expected:V
  validateVendorOpening(opening);const entryId=vendorOpeningEntryId(expected.id);
  await runTransaction(db,async tx=>{const profile=await tx.get(doc(db,'users',uid));if(!profile.data()?.active||!hasAdminPermissions(profile.data()?.role))throw Error('Only admin and accountant can set vendor opening balances.');const ref=doc(db,'vendors',expected.id),snapshot=await tx.get(ref),entry=await tx.get(doc(db,'vendorEntries',entryId));if(!snapshot.exists())throw Error('Vendor unavailable.');const current=snapshot.data()!;if(current.openingEntryId){if(current.openingEntryId===entryId&&current.openingBalancePaisa===opening.amountPaisa&&current.openingDate===opening.date&&entry.exists())return;throw Error('The opening balance is already recorded and cannot be replaced.');}if(current.version!==expected.version||current.deleted||entry.exists())throw Error('Vendor changed. Reopen it before setting the opening balance.');const balanceAfter=current.balancePaisa+opening.amountPaisa;if(!Number.isSafeInteger(balanceAfter))throw Error('Vendor balance exceeds the money range.');tx.set(doc(db,'vendorEntries',entryId),openingEntry(expected.id,opening,balanceAfter,uid));tx.update(ref,{openingBalancePaisa:opening.amountPaisa,openingDate:opening.date,openingEntryId:entryId,balancePaisa:balanceAfter,lastEntryId:entryId,version:current.version+1,updatedBy:uid,updatedAt:serverTimestamp()});});
 }
-export async function vendorTransaction(db:Firestore,uid:string,input:{id:string;vendorId:string;date:string;kind:'purchase'|'payment';items:TradeLine[];payment:VendorPurchasePayment;account:CashAccountId;amount:number;note:string}){
+export async function vendorTransaction(db:Firestore,uid:string,input:{id:string;vendorId:string;date:string;kind:'purchase'|'payment';items:TradeLine[];payment:VendorPurchasePayment;account:CashAccountId;amount:number;note:string},outer?:import('./firestore').Transaction){
  const amount=input.kind==='purchase'?tradeTotal(input.items):input.amount;if(!Number.isSafeInteger(amount)||amount<1||amount>10000000000)throw Error('Enter a positive payment amount.');
  if(input.kind==='payment'&&input.payment!=='cash')throw Error('Vendor payments require a paying account.');
  if(input.note.length>1000)throw Error('Use a reference with up to 1,000 characters.');
  const paying=input.kind==='payment'||input.payment==='cash';if(paying&&!cashAccountId(input.account))throw Error('Select a paying account.');
- return runTransaction(db,async tx=>{
+ return postTransaction(outer,db,async tx=>{
   const profile=await tx.get(doc(db,'users',uid));if(!hasAdminPermissions(profile.data()?.role)||!profile.data()?.active)throw Error('Only admins can record purchases and vendor payments.');
   const vendorRef=doc(db,'vendors',input.vendorId),entryRef=doc(db,'vendorEntries',input.id),vendor=await tx.get(vendorRef),existing=await tx.get(entryRef);if(existing.exists())throw Error('This transaction is already recorded.');if(!vendor.exists()||vendor.data().deleted)throw Error('Select an active vendor.');
   const cash=paying?await tx.get(doc(db,'cashAccounts',input.account)):null;if(paying&&(cash?.data()?.balance??0)<amount)throw Error('The paying account has insufficient confirmed funds.');
@@ -42,10 +43,10 @@ export async function vendorTransaction(db:Firestore,uid:string,input:{id:string
  });
 }
 
-export async function adjustVendorBalance(db:Firestore,uid:string,expected:Vendor,input:VendorAdjustment){
+export async function adjustVendorBalance(db:Firestore,uid:string,expected:Vendor,input:VendorAdjustment,outer?:import('./firestore').Transaction){
  const balanceAfter=adjustmentBalance(expected.balancePaisa,input,expected.openingDate),note=input.reason.trim();
  const vendorRef=doc(db,'vendors',expected.id),entryRef=doc(db,'vendorEntries',input.id);
- await runTransaction(db,async tx=>{
+ await postTransaction(outer,db,async tx=>{
   const [profile,snapshot,receipt]=await Promise.all([tx.get(doc(db,'users',uid)),tx.get(vendorRef),tx.get(entryRef)]);
   const actor=profile.data(),current=snapshot.data();
   if(!actor?.active||!hasAdminPermissions(actor.role))throw Error('Only the admin or accountant can adjust vendor balances.');

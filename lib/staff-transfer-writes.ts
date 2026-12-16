@@ -1,13 +1,14 @@
+import {postTransaction} from './post-transaction';
 import {doc,runTransaction,serverTimestamp,increment,type Firestore} from './firestore';
 import {recorderName} from './document-numbers';
 import type {AccountProfile} from './account-access';
 import {cashTransferRecipient,validateTransferInput,transferWalletDelta,transferCashValue,transferCashLegs,type StaffTransfer,type TransferInput} from './staff-transfers';
 type Action='save'|'receive'|'cancel';
-export async function writeStaffTransfer(db:Firestore,profile:AccountProfile,id:string,expected:StaffTransfer|null,action:Action,input?:TransferInput,reason=''){
+export async function writeStaffTransfer(db:Firestore,profile:AccountProfile,id:string,expected:StaffTransfer|null,action:Action,input?:TransferInput,reason='',outer?:import('./firestore').Transaction){
  if(!id||id.includes('/'))throw Error('Invalid handover reference.');
  if(input)validateTransferInput(input);
  if(reason.length>1000)throw Error('Keep the correction reason within 1,000 characters.');
- return runTransaction(db,async tx=>{
+ return postTransaction(outer,db,async tx=>{
   const ref=doc(db,'staffCashTransfers',id),[actorSnap,snapshot]=await Promise.all([tx.get(doc(db,'users',profile.uid)),tx.get(ref)]);
   const actor=actorSnap.data();
   if(!actor?.active)throw Error('An active account is required.');
@@ -22,8 +23,9 @@ export async function writeStaffTransfer(db:Firestore,profile:AccountProfile,id:
   }else{
    if(before.status==='cancelled')throw Error('This handover was cancelled.');
    if(action==='receive'){
-    if(before.status!=='pending'||before.recipientId!==profile.uid)throw Error('Only the selected recipient can confirm receipt.');
-    after={...before,recipientName:actorName,status:'received',receivedBy:profile.uid,receivedName:actorName,receivedAmount:before.amount,receivedAt:stamp};
+    const delegated=admin&&!!outer&&before.recipientKind==='cash';
+    if(before.status!=='pending'||!delegated&&before.recipientId!==profile.uid)throw Error('Only the selected recipient can confirm receipt.');
+    after={...before,recipientName:delegated?before.recipientName:actorName,status:'received',receivedBy:before.recipientId,receivedName:delegated?before.recipientName:actorName,receivedAmount:before.amount,receivedAt:stamp};
    }else{
     if(!admin&&(before.senderId!==profile.uid||before.status!=='pending'))throw Error('Only admin can change a received handover.');
     if(before.status==='received'&&(!reason.trim()||action!=='save'))throw Error('Explain the admin correction.');
@@ -39,7 +41,7 @@ export async function writeStaffTransfer(db:Firestore,profile:AccountProfile,id:
   }
   validateTransferInput(after);
   const target=await tx.get(doc(db,'staffDirectory',after.recipientId)),targetData=target.data();
-  if((after.status==='pending'||action==='receive')&&(!targetData||targetData.active===false||typeof targetData.name!=='string'||!cashTransferRecipient(targetData.role,targetData.name)||targetData.role!==(after.recipientKind==='staff'?'salesman':'accountant')))throw Error('Choose an active Tajammul or Imran account.');
+  if((after.status==='pending'||action==='receive'&&!admin)&&(!targetData||targetData.active===false||typeof targetData.name!=='string'||!cashTransferRecipient(targetData.role,targetData.name)||targetData.role!==(after.recipientKind==='staff'?'salesman':'accountant')))throw Error('Choose an active Tajammul or Imran account.');
   if(after.status==='pending'&&after.recipientName!==targetData?.name)throw Error('Recipient details changed. Reopen the form.');
   const ids=[...new Set([after.senderId,...(after.recipientKind==='staff'&&after.status==='received'?[after.recipientId]:[])])];
   const deltas=new Map(ids.map(uid=>[uid,transferWalletDelta(before,after,uid)]));

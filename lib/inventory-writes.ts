@@ -1,3 +1,4 @@
+import {postTransaction} from './post-transaction';
 import {validateOfficePieces} from './stock-locations';
 import {doc,runTransaction,serverTimestamp,type Firestore} from './firestore';
 import {inventoryFields,inventoryView,validateInventory,type InventoryFields,type InventoryProduct} from './inventory';
@@ -55,9 +56,9 @@ export async function setInventoryVerified(database:Firestore,uid:string,id:stri
 }
 
 // Location moves retain the product's FIFO layers and total pieces.
-export async function setOfficeStock(database:Firestore,uid:string,id:string,expectedVersion:number,officePieces:number){
+export async function setOfficeStock(database:Firestore,uid:string,id:string,expectedVersion:number,officePieces:number,outer?:import('./firestore').Transaction){
  const ref=doc(database,'inventoryProducts',id),movement=doc(database,'inventoryMovements',id+'-'+String(expectedVersion+1).padStart(10,'0'));
- return runTransaction(database,async tx=>{
+ return postTransaction(outer,database,async tx=>{
   const snapshot=await tx.get(ref);
   if(!snapshot.exists())throw Error('This product no longer exists.');
   const before=snapshot.data() as Omit<InventoryProduct,'id'>;
