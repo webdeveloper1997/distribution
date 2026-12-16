@@ -42,15 +42,20 @@ service cloud.firestore {
    let p=currentProfile();
    return request.auth != null && p.active == true && p.role in (posting ? ['admin','salesman','zic-salesperson'] : ['admin','accountant','salesman','zic-salesperson']);
   }
+  function approvalCreate(data,uid,time) {
+   return data.keys().hasOnly(['uid','body','status','submittedAt'])
+    && data.uid == uid && data.status == 'pending'
+    && data.submittedAt == time && data.body is string && data.body.size() <= 60000;
+  }
+  function approvalReview(before,after,uid,time) {
+   return before.status == 'pending'
+    && after.diff(before).affectedKeys().hasOnly(['status','reviewedBy','reviewedAt'])
+    && after.status in ['approved','cancelled'] && after.reviewedBy == uid && after.reviewedAt == time;
+  }
   match /approvalRequests/{id} {
    allow read: if administrator();
-   allow create: if administrator() && currentProfile().role == 'accountant'
-    && request.resource.data.keys().hasOnly(['uid','body','status','submittedAt'])
-    && request.resource.data.uid == request.auth.uid && request.resource.data.status == 'pending'
-    && request.resource.data.submittedAt == request.time && request.resource.data.body is string && request.resource.data.body.size() <= 60000;
-   allow update: if accountActivityOwner() && resource.data.status == 'pending'
-    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','reviewedBy','reviewedAt'])
-    && request.resource.data.status in ['approved','cancelled'] && request.resource.data.reviewedBy == request.auth.uid && request.resource.data.reviewedAt == request.time;
+   allow create: if administrator() && currentProfile().role == 'accountant' && approvalCreate(request.resource.data,request.auth.uid,request.time);
+   allow update: if accountActivityOwner() && approvalReview(resource.data,request.resource.data,request.auth.uid,request.time);
   }
   function validContact(contact) {
    // String-only matches enforce the same length bounds without repeated size/type checks.
@@ -690,7 +695,7 @@ service cloud.firestore {
   match /cashMovements/{id} {
    allow create: if request.resource.data.kind == 'staff-handover' && accountActivityOwner() && validHandoverMovement(request.resource.data,id);
    allow create: if request.resource.data.kind == 'staff-transfer' && member(true) && transferCashRecord(id,true);
-   allow create: if request.resource.data.kind != 'staff-transfer' && request.resource.data.kind == 'sale-return' && accountActivityOwner() && id == 'return-'+request.resource.data.returnId
+   allow create: if request.resource.data.kind == 'sale-return' && accountActivityOwner() && id == 'return-'+request.resource.data.returnId
     && returnPosted(request.resource.data.returnId)
     && request.resource.data.account == getAfter(pathEntries(request.resource.data.returnId)).data.returnInfo.refundAccount
     && request.resource.data.amount == getAfter(pathEntries(request.resource.data.returnId)).data.amount
@@ -838,8 +843,7 @@ service cloud.firestore {
       && resource.data.get('mergedInto','') == ''
       && ((resource.data.get('deletedAt',null) == null && request.resource.data.deletedAt == request.time && request.resource.data.deletedBy == request.auth.uid)
        || (resource.data.get('deletedAt',null) != null && !('deletedAt' in request.resource.data) && !('deletedBy' in request.resource.data))))
-     || (retailerMasterFields(resource.data,request.resource.data,request.time)
-      && (reservedRatingTags(resource.data.get('tagIds',[])) == reservedRatingTags(request.resource.data.get('tagIds',[])) || creditReviewOwner()))
+     || retailerMasterFields(resource.data,request.resource.data,request.time)
     ));
   }
   function inventoryName(value) { return value.matches('^[\\s\\S]{1,200}$'); }
@@ -980,9 +984,6 @@ service cloud.firestore {
    allow create, update: if accountActivityOwner()
     && routeCatalogFields(request.resource.data,request.auth.uid,request.time);
   }
-  function creditReviewOwner() {
-   return request.auth != null && currentProfile().active == true && currentProfile().role == 'admin';
-  }
   function creditReviewStamp(data) {
    return data.asOf is string && data.asOf.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
     && data.policyVersion == 1 && data.updatedBy == request.auth.uid && data.updatedAt == request.time;
@@ -997,20 +998,17 @@ service cloud.firestore {
   }
   match /settings/retailerCreditGrades {
    allow get: if member(false);
-   allow create,update: if creditReviewOwner() && creditReviewStamp(request.resource.data)
+   allow create,update: if accountActivityOwner() && creditReviewStamp(request.resource.data)
     && request.resource.data.keys().hasOnly(['asOf','policyVersion','updatedBy','updatedAt','runId','grades'])
     && request.resource.data.runId is string && request.resource.data.runId.matches('^[a-z0-9-]{36}$')
     && request.resource.data.grades is map && request.resource.data.grades.values().toSet().hasOnly(['good','medium','bad'])
     && creditReviewMatches(request.resource.data);
   }
   match /retailerCreditReviews/{id} {
-   allow read: if creditReviewOwner();
-   allow create: if creditReviewOwner() && creditReviewStamp(request.resource.data)
+   allow read: if accountActivityOwner();
+   allow create: if accountActivityOwner() && creditReviewStamp(request.resource.data)
     && request.resource.data.keys().hasOnly(['asOf','policyVersion','updatedBy','updatedAt','reviews'])
     && request.resource.data.reviews is map;
-  }
-  function reservedRatingTags(ids) {
-   return ids.toSet().intersection(['rating-best','rating-medium','rating-bad'].toSet());
   }
   function tagCreationFields(data,uid,time) {
    return data.keys().hasAll(['name','createdAt','createdBy'])
@@ -1025,11 +1023,11 @@ service cloud.firestore {
   }
   match /retailerTags/{id} {
    allow read: if member(false);
-   allow create: if accountActivityOwner() && (!(id in ['rating-best','rating-medium','rating-bad']) || creditReviewOwner())
+   allow create: if accountActivityOwner()
     && tagCreationFields(request.resource.data,request.auth.uid,request.time);
-   allow update: if accountActivityOwner() && (!(id in ['rating-best','rating-medium','rating-bad']) || creditReviewOwner())
+   allow update: if accountActivityOwner()
     && tagUpdateFields(resource.data,request.resource.data,request.auth.uid,request.time);
-   allow delete: if accountActivityOwner() && (!(id in ['rating-best','rating-medium','rating-bad']) || creditReviewOwner());
+   allow delete: if accountActivityOwner();
   }
   // Offline-safe, disjoint device ranges. Claims bind each short reference to
   // exactly one immutable entry; old queued entries remain compatible at cutover.
@@ -1546,13 +1544,13 @@ service cloud.firestore {
   }
   match /financeAccounts/{id} {
    allow read: if administrator() && (resource == null || accountActivityOwner() || resource.data.group == 'bank');
-   allow create: if accountActivityOwner() && (accountActivityOwner() || request.resource.data.group == 'bank') && financeInitial(request.resource.data,getAfter(pathFinanceEntries(request.resource.data.lastEntryId)).data,id,request.auth.uid,request.time);
-   allow update: if accountActivityOwner() && (accountActivityOwner() || resource.data.group == 'bank') && (request.resource.data.lastEntryId == resource.data.lastEntryId ? financeDetails(resource.data,request.resource.data,request.auth.uid,request.time)
+   allow create: if accountActivityOwner() && financeInitial(request.resource.data,getAfter(pathFinanceEntries(request.resource.data.lastEntryId)).data,id,request.auth.uid,request.time);
+   allow update: if accountActivityOwner() && (request.resource.data.lastEntryId == resource.data.lastEntryId ? financeDetails(resource.data,request.resource.data,request.auth.uid,request.time)
     : (!exists(pathFinanceEntries(request.resource.data.lastEntryId)) && financeSettlement(resource.data,request.resource.data,getAfter(pathFinanceEntries(request.resource.data.lastEntryId)).data,id,request.auth.uid,request.time)));
   }
   match /financeEntries/{id} {
    allow read: if administrator() && (resource == null || accountActivityOwner() || get(pathFinanceAccounts(resource.data.financeId)).data.group == 'bank');
-   allow create: if accountActivityOwner() && (accountActivityOwner() || getAfter(pathFinanceAccounts(request.resource.data.financeId)).data.group == 'bank') && financeEntryFields(request.resource.data,request.auth.uid,request.time)
+   allow create: if accountActivityOwner() && financeEntryFields(request.resource.data,request.auth.uid,request.time)
     && getAfter(pathFinanceAccounts(request.resource.data.financeId)).data.lastEntryId == id
     && getAfter(pathFinanceAccounts(request.resource.data.financeId)).data.updatedAt == request.time
     && (request.resource.data.account == '' || financeEntryCashMarked(request.resource.data,id));
@@ -1617,7 +1615,7 @@ service cloud.firestore {
   // Default deny applies to all omitted operations, including delete.
   match /analyticsPlans/{id} {
    allow read: if administrator();
-   allow create,update: if accountActivityOwner() && (accountActivityOwner() || id.matches('op-.*'))
+   allow create,update: if accountActivityOwner()
     && request.resource.data.keys().hasOnly(['body','version','by','at'])
     && request.resource.data.by == request.auth.uid && request.resource.data.at == request.time
     && request.resource.data.body is string && request.resource.data.body.size() <= 60000
@@ -1700,13 +1698,8 @@ service cloud.firestore {
   }
   match /approvalRequests/{id} {
    allow read: if (administrator()) && testRunActive();
-   allow create: if (administrator() && currentProfile().role == 'accountant'
-    && request.resource.data.keys().hasOnly(['uid','body','status','submittedAt'])
-    && request.resource.data.uid == request.auth.uid && request.resource.data.status == 'pending'
-    && request.resource.data.submittedAt == request.time && request.resource.data.body is string && request.resource.data.body.size() <= 60000) && testRunActive();
-   allow update: if (accountActivityOwner() && resource.data.status == 'pending'
-    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','reviewedBy','reviewedAt'])
-    && request.resource.data.status in ['approved','cancelled'] && request.resource.data.reviewedBy == request.auth.uid && request.resource.data.reviewedAt == request.time) && testRunActive();
+   allow create: if (administrator() && currentProfile().role == 'accountant' && approvalCreate(request.resource.data,request.auth.uid,request.time)) && testRunActive();
+   allow update: if (accountActivityOwner() && approvalReview(resource.data,request.resource.data,request.auth.uid,request.time)) && testRunActive();
   }
   function administrator() {
    return request.auth != null && approvedProfile(currentProfile(), true);
@@ -2022,7 +2015,7 @@ service cloud.firestore {
   match /cashMovements/{id} {
    allow create: if (request.resource.data.kind == 'staff-handover' && accountActivityOwner() && validHandoverMovement(request.resource.data,id)) && testRunActive();
    allow create: if (request.resource.data.kind == 'staff-transfer' && member(true) && transferCashRecord(id,true)) && testRunActive();
-   allow create: if (request.resource.data.kind != 'staff-transfer' && request.resource.data.kind == 'sale-return' && accountActivityOwner() && id == 'return-'+request.resource.data.returnId
+   allow create: if (request.resource.data.kind == 'sale-return' && accountActivityOwner() && id == 'return-'+request.resource.data.returnId
     && returnPosted(request.resource.data.returnId)
     && request.resource.data.account == getAfter(pathEntries(request.resource.data.returnId)).data.returnInfo.refundAccount
     && request.resource.data.amount == getAfter(pathEntries(request.resource.data.returnId)).data.amount
@@ -2106,8 +2099,7 @@ service cloud.firestore {
       && resource.data.get('mergedInto','') == ''
       && ((resource.data.get('deletedAt',null) == null && request.resource.data.deletedAt == request.time && request.resource.data.deletedBy == request.auth.uid)
        || (resource.data.get('deletedAt',null) != null && !('deletedAt' in request.resource.data) && !('deletedBy' in request.resource.data))))
-     || (retailerMasterFields(resource.data,request.resource.data,request.time)
-      && (reservedRatingTags(resource.data.get('tagIds',[])) == reservedRatingTags(request.resource.data.get('tagIds',[])) || creditReviewOwner()))
+     || retailerMasterFields(resource.data,request.resource.data,request.time)
     ))) && testRunActive();
   }
   function inventoryCategoryValid(id) { return id is string && (id == '' || exists(pathInventoryCategories(id))); }
@@ -2173,9 +2165,6 @@ service cloud.firestore {
    allow create, update: if (accountActivityOwner()
     && routeCatalogFields(request.resource.data,request.auth.uid,request.time)) && testRunActive();
   }
-  function creditReviewOwner() {
-   return request.auth != null && currentProfile().active == true && currentProfile().role == 'admin';
-  }
   function creditReviewStamp(data) {
    return data.asOf is string && data.asOf.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
     && data.policyVersion == 1 && data.updatedBy == request.auth.uid && data.updatedAt == request.time;
@@ -2190,25 +2179,25 @@ service cloud.firestore {
   }
   match /settings/retailerCreditGrades {
    allow get: if (member(false)) && testRunActive();
-   allow create,update: if (creditReviewOwner() && creditReviewStamp(request.resource.data)
+   allow create,update: if (accountActivityOwner() && creditReviewStamp(request.resource.data)
     && request.resource.data.keys().hasOnly(['asOf','policyVersion','updatedBy','updatedAt','runId','grades'])
     && request.resource.data.runId is string && request.resource.data.runId.matches('^[a-z0-9-]{36}$')
     && request.resource.data.grades is map && request.resource.data.grades.values().toSet().hasOnly(['good','medium','bad'])
     && creditReviewMatches(request.resource.data)) && testRunActive();
   }
   match /retailerCreditReviews/{id} {
-   allow read: if (creditReviewOwner()) && testRunActive();
-   allow create: if (creditReviewOwner() && creditReviewStamp(request.resource.data)
+   allow read: if (accountActivityOwner()) && testRunActive();
+   allow create: if (accountActivityOwner() && creditReviewStamp(request.resource.data)
     && request.resource.data.keys().hasOnly(['asOf','policyVersion','updatedBy','updatedAt','reviews'])
     && request.resource.data.reviews is map) && testRunActive();
   }
   match /retailerTags/{id} {
    allow read: if (member(false)) && testRunActive();
-   allow create: if (accountActivityOwner() && (!(id in ['rating-best','rating-medium','rating-bad']) || creditReviewOwner())
+   allow create: if (accountActivityOwner()
     && tagCreationFields(request.resource.data,request.auth.uid,request.time)) && testRunActive();
-   allow update: if (accountActivityOwner() && (!(id in ['rating-best','rating-medium','rating-bad']) || creditReviewOwner())
+   allow update: if (accountActivityOwner()
     && tagUpdateFields(resource.data,request.resource.data,request.auth.uid,request.time)) && testRunActive();
-   allow delete: if (accountActivityOwner() && (!(id in ['rating-best','rating-medium','rating-bad']) || creditReviewOwner())) && testRunActive();
+   allow delete: if (accountActivityOwner()) && testRunActive();
   }
   // Offline-safe, disjoint device ranges. Claims bind each short reference to
   // exactly one immutable entry; old queued entries remain compatible at cutover.
@@ -2474,13 +2463,13 @@ service cloud.firestore {
   }
   match /financeAccounts/{id} {
    allow read: if (administrator() && (resource == null || accountActivityOwner() || resource.data.group == 'bank')) && testRunActive();
-   allow create: if (accountActivityOwner() && (accountActivityOwner() || request.resource.data.group == 'bank') && financeInitial(request.resource.data,getAfter(pathFinanceEntries(request.resource.data.lastEntryId)).data,id,request.auth.uid,request.time)) && testRunActive();
-   allow update: if (accountActivityOwner() && (accountActivityOwner() || resource.data.group == 'bank') && (request.resource.data.lastEntryId == resource.data.lastEntryId ? financeDetails(resource.data,request.resource.data,request.auth.uid,request.time)
+   allow create: if (accountActivityOwner() && financeInitial(request.resource.data,getAfter(pathFinanceEntries(request.resource.data.lastEntryId)).data,id,request.auth.uid,request.time)) && testRunActive();
+   allow update: if (accountActivityOwner() && (request.resource.data.lastEntryId == resource.data.lastEntryId ? financeDetails(resource.data,request.resource.data,request.auth.uid,request.time)
     : (!exists(pathFinanceEntries(request.resource.data.lastEntryId)) && financeSettlement(resource.data,request.resource.data,getAfter(pathFinanceEntries(request.resource.data.lastEntryId)).data,id,request.auth.uid,request.time)))) && testRunActive();
   }
   match /financeEntries/{id} {
    allow read: if (administrator() && (resource == null || accountActivityOwner() || get(pathFinanceAccounts(resource.data.financeId)).data.group == 'bank')) && testRunActive();
-   allow create: if (accountActivityOwner() && (accountActivityOwner() || getAfter(pathFinanceAccounts(request.resource.data.financeId)).data.group == 'bank') && financeEntryFields(request.resource.data,request.auth.uid,request.time)
+   allow create: if (accountActivityOwner() && financeEntryFields(request.resource.data,request.auth.uid,request.time)
     && getAfter(pathFinanceAccounts(request.resource.data.financeId)).data.lastEntryId == id
     && getAfter(pathFinanceAccounts(request.resource.data.financeId)).data.updatedAt == request.time
     && (request.resource.data.account == '' || financeEntryCashMarked(request.resource.data,id))) && testRunActive();
@@ -2511,7 +2500,7 @@ service cloud.firestore {
   // Default deny applies to all omitted operations, including delete.
   match /analyticsPlans/{id} {
    allow read: if (administrator()) && testRunActive();
-   allow create,update: if (accountActivityOwner() && (accountActivityOwner() || id.matches('op-.*'))
+   allow create,update: if (accountActivityOwner()
     && request.resource.data.keys().hasOnly(['body','version','by','at'])
     && request.resource.data.by == request.auth.uid && request.resource.data.at == request.time
     && request.resource.data.body is string && request.resource.data.body.size() <= 60000
