@@ -28,6 +28,25 @@ function Comparison({reports,select}:{reports:Channels;select:(c:Channel)=>void}
  })}
  <p>Net sales after returns. Select a channel for its invoices and costs.</p></article>;
 }
+const amountFormat=new Intl.NumberFormat('en-PK',{minimumFractionDigits:2,maximumFractionDigits:2});
+function Statement({r,split}:{r:Report;split:boolean}){
+ function line(label:string,value:number|null,style=''){
+  const loss=value!==null&&value<0;
+  return <div className={style} data-negative={loss}><dt>{label}</dt>
+   <dd>{value===null?'Under review':(loss?'−':'')+amountFormat.format(Math.abs(value)/100)}</dd></div>;
+ }
+ return <section className="pl-sheet" aria-label="Profit and loss statement">
+ <header><h3>Profit &amp; loss</h3><span>PKR</span></header>
+ <h4>Revenue</h4>
+ <dl>{line('Sales after discounts',r.total.sold)}{line('Sales returns',-r.total.returned)}{line('Net sales',r.net,'pl-total')}</dl>
+ <h4>Cost of goods sold</h4>
+ <dl>{line('FIFO cost of sales',r.issues.length?null:-r.cost)}{line('Cost of returned goods',r.issues.length?null:r.restored)}
+ {line('Gross profit',r.gross,split?'pl-result':'pl-total')}</dl>
+ {!split&&<><h4>Operating expenses</h4><dl>{line('Approved expenses',-r.spend)}{line('Operating profit',r.result,'pl-result')}</dl></>}
+ {r.issues.length>0&&<p role="alert">Missing or mismatched costs for {r.issues.join(', ')}. Profit is withheld until reconciled.</p>}
+ <p>{split?'Shared expenses and incentives appear in Combined.':'Before supplier incentives. Excludes financing principal and unclassified adjustments.'}</p>
+ </section>;
+}
 function Results({r,view,channel='Combined',children}:{r:Report;view:string;channel?:Channel;children?:ReactNode}){
  const split=channel!=='Combined';
  const t=r.total,team=[...r.team],products=[...r.products].sort((a,b)=>b[1].ml-a[1].ml);
@@ -38,12 +57,7 @@ function Results({r,view,channel='Combined',children}:{r:Report;view:string;chan
  <span>{r.gross!==null&&r.net>0?(100*r.gross/r.net).toFixed(2)+'% gross margin · ':''}{t.count} approved {t.count===1?'invoice':'invoices'}</span>
  <div className="biz-kpis"><span>Net sales<b>{rs(r.net)}</b></span><span>{split?'Net volume':'Gross profit'}<b>{split?litres(t.ml):rs(r.gross)}</b></span></div></div>
  {children}
- <article><h3>Profit &amp; loss</h3>
- {r.issues.length>0&&<p role="alert">Missing or mismatched costs for {r.issues.join(', ')}. Profit is withheld until reconciled.</p>}
- <Lines rows={[[ 'Sales after invoice discounts',t.sold],['Less returns',-t.returned],['Net sales',r.net],['FIFO cost of sales',r.issues.length?null:-r.cost],['Returned cost restored',r.issues.length?null:r.restored],['Gross profit',r.gross]]}/>
- {!split&&<Lines rows={[[ 'Approved expenses',-r.spend],['Operating profit',r.result]]}/>}
- {split&&<p>Shared expenses and supplier incentives appear in Combined only.</p>}
- <p>Recorded by transaction date. Excludes unclassified ledger adjustments, financing principal and estimated credit notes.</p>
+ <article className="pl-card"><Statement r={r} split={split}/>
  <details><summary>Invoices and returns ({r.invoices.length})</summary>{r.invoices.map(e=><div className="biz-line" key={e.id}><span>{e.date} · {e.number||e.type}</span><b>{rs(e.type==='sale-return'?-e.amount:e.amount)}</b></div>)}</details>
  <details><summary>Adjustments to review ({r.adjustments.length})</summary>{r.adjustments.map(e=><div className="biz-line" key={e.id}><span>{e.date} · {e.note}</span><b>{rs(e.amount)}</b></div>)}</details>
  </article>

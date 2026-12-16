@@ -132,3 +132,29 @@ test('only admin sets incentive rules, managers can view operations and stale ve
  }
  await assert.rejects(deleteDoc(doc(c.db,op)),denied);
 });
+
+test('asset edits, sale deposits and off-account sales are admin-only and stale-safe',async()=>{
+ const {changeAsset}=await import('../lib/asset-writes');
+ const {db,uid}=await client(),other=await client('accountant');
+ await cash('albaraka-ct',100000);
+ for(const account of ['albaraka-ct',''] as const){
+  const id=prefix+'-asset-'+account,path='assets/'+id,ref=doc(db,path);
+  paths.add(path);paths.add('cashMovements/asset-'+id);
+  await setDoc(ref,{name:'Vehicle',worthPaisa:50000,createdBy:uid,createdAt:serverTimestamp()});
+  const old=await read(db,path);
+  await assert.rejects(updateDoc(doc(other.db,path),{name:'Other',updatedBy:other.uid,updatedAt:serverTimestamp(),version:1}),denied);
+  await changeAsset(db,uid,old,{kind:'edit',name:'Truck',worthPaisa:55000});
+  const edited=await read(db,path);
+  assert.equal(edited.name,'Truck');
+  const sale={kind:'sell',amount:45000,account} as const;
+  await assert.rejects(changeAsset(db,uid,old,sale),/changed/);
+  await assert.rejects(updateDoc(ref,{worthPaisa:0,version:2,updatedBy:uid,updatedAt:serverTimestamp(),sale:{previous:55000,amount:45000,date:today(),account:'albaraka-ct'}}),denied);
+  await changeAsset(db,uid,edited,sale);
+  const sold=await read(db,path);
+  assert.deepEqual([sold.worthPaisa,sold.sale.previous,sold.sale.amount],[0,55000,45000]);
+  await assert.rejects(changeAsset(db,uid,edited,sale),/changed/);
+  await assert.rejects(updateDoc(ref,{worthPaisa:100,version:3,updatedBy:uid,updatedAt:serverTimestamp()}),denied);
+  assert.equal((await read(db,'cashAccounts/albaraka-ct')).balance,145000);
+  assert.equal(!!await owner('cashMovements/asset-'+id),!!account);
+ }
+});

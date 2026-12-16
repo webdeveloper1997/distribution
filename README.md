@@ -62,3 +62,7 @@ For an approved date, DSR opens directly to the shared PDF/image report with its
 ### Oil channel reporting
 
 Analytics → Results → Oil opens Combined. Distribution covers retailers and Wholesale covers customer accounts. The transaction's wholesale override takes priority, then the original invoice override on a linked return. Change this in Supply → Allocate posted transactions. Channel figures show approved net sales, net litres and gross profit using FIFO costs and restored return costs. Shared expenses and the supplier credit impact stay at the combined Oil and Company levels. Supply allocations remain separate. The report picker and date button switch views and periods without changing role permissions.
+
+### Assets and financial statements
+
+Only admins can add assets, edit their names and current values, or confirm a sale. A sale is final. It moves the asset to sale history at zero current worth and retains its previous value, proceeds, payment destination and sale date. Selecting a bank or cash account posts one deposit in the same transaction. No account entry records the sale without affecting recorded balances. Sales of assets are separate from operating sales and profit. The P&L statement shows PKR to two decimal places with deductions shown as negative figures.

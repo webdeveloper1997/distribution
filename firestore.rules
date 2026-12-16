@@ -729,17 +729,21 @@ service cloud.firestore {
 
    allow read: if administrator();
    allow create: if request.resource.data.kind in ['opening','transfer'] && accountActivityOwner()
-    && request.resource.data.createdBy == request.auth.uid && request.resource.data.createdAt == request.time
-    && request.resource.data.amount is int && request.resource.data.amount <= 10000000000
-    && request.resource.data.note.matches('^[\\s\\S]{0,1000}$')
-    && request.resource.data.date is string && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
-    && (request.resource.data.kind == 'transfer' ? (
-     request.resource.data.keys().hasOnly(['kind','amount','from','to','date','note','createdBy','createdAt'])
-     && request.resource.data.amount > 0 && cashId(request.resource.data.from) && cashId(request.resource.data.to) && request.resource.data.from != request.resource.data.to
-     && cashMarked(request.resource.data.from,'transfer',id) && cashMarked(request.resource.data.to,'transfer',id)
+    && openingTransferFields(request.resource.data,request.auth.uid,request.time)
+    && (request.resource.data.kind == 'transfer' ? cashMarked(request.resource.data.from,'transfer',id) && cashMarked(request.resource.data.to,'transfer',id)
+     : cashMarked(request.resource.data.account,'opening',id));
+  }
+  function openingTransferFields(d,uid,time) {
+   return d.createdBy == uid && d.createdAt == time
+    && d.amount is int && d.amount <= 10000000000
+    && d.note.matches('^[\\s\\S]{0,1000}$')
+    && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+    && (d.kind == 'transfer' ? (
+     d.keys().hasOnly(['kind','amount','from','to','date','note','createdBy','createdAt'])
+     && d.amount > 0 && cashId(d.from) && cashId(d.to) && d.from != d.to
     ) : (
-     request.resource.data.kind == 'opening' && request.resource.data.keys().hasOnly(['kind','amount','account','date','note','createdBy','createdAt'])
-     && request.resource.data.amount >= 0 && cashId(request.resource.data.account) && cashMarked(request.resource.data.account,'opening',id)
+     d.kind == 'opening' && d.keys().hasOnly(['kind','amount','account','date','note','createdBy','createdAt'])
+     && d.amount >= 0 && cashId(d.account)
     ));
   }
   match /settings/paymentDetails {
@@ -1543,12 +1547,26 @@ service cloud.firestore {
    let before=cashBefore(id);
    return administrator() && !exists(path)    && financeCashFields(e,a,before,request.resource.data,id,request.auth.uid,request.time);
   }
+  function assetValue(d) {
+   return d.name is string && d.name.size() > 0 && d.name.size() <= 200 && financeMoney(d.worthPaisa) && d.worthPaisa > 0;
+  }
+  function assetChange(a,d,uid,time) {
+   return a.worthPaisa > 0 && d.version == a.get('version',0)+1 && d.updatedBy == uid && d.updatedAt == time
+    && d.diff(a).affectedKeys().hasOnly(['name','worthPaisa','version','updatedBy','updatedAt','sale'])
+    && ('sale' in d ? d.worthPaisa == 0 && d.name == a.name && d.sale.previous == a.worthPaisa
+     && d.sale.keys().hasOnly(['amount','account','previous','date']) && d.sale.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+     && financeMoney(d.sale.amount) && d.sale.amount > 0 : assetValue(d));
+  }
+  function saleDeposit(m,s,time) {
+   return m.createdAt == time && m.kind == 'deposit' && m.account == s.account && m.amount == s.amount && m.date == s.date;
+  }
   match /assets/{id} {
    allow read: if accountActivityOwner();
    allow create: if accountActivityOwner() && request.resource.data.keys().hasOnly(['name','worthPaisa','createdAt','createdBy'])
-    && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 200
-    && request.resource.data.worthPaisa is int && request.resource.data.worthPaisa > 0 && request.resource.data.worthPaisa <= 10000000000
-    && request.resource.data.createdBy == request.auth.uid && request.resource.data.createdAt == request.time;
+    && assetValue(request.resource.data) && request.resource.data.createdBy == request.auth.uid && request.resource.data.createdAt == request.time;
+   allow update: if accountActivityOwner() && assetChange(resource.data,request.resource.data,request.auth.uid,request.time)
+    && (!('sale' in request.resource.data) || request.resource.data.sale.account == ''
+     || saleDeposit(getAfter(pathCashMovements('asset-'+id)).data,request.resource.data.sale,request.time));
   }
   match /financeAccounts/{id} {
    allow read: if administrator() && (resource == null || accountActivityOwner() || resource.data.group == 'bank');
@@ -2057,18 +2075,9 @@ service cloud.firestore {
 
    allow read: if (administrator()) && testRunActive();
    allow create: if (request.resource.data.kind in ['opening','transfer'] && accountActivityOwner()
-    && request.resource.data.createdBy == request.auth.uid && request.resource.data.createdAt == request.time
-    && request.resource.data.amount is int && request.resource.data.amount <= 10000000000
-    && request.resource.data.note.matches('^[\\s\\S]{0,1000}$')
-    && request.resource.data.date is string && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
-    && (request.resource.data.kind == 'transfer' ? (
-     request.resource.data.keys().hasOnly(['kind','amount','from','to','date','note','createdBy','createdAt'])
-     && request.resource.data.amount > 0 && cashId(request.resource.data.from) && cashId(request.resource.data.to) && request.resource.data.from != request.resource.data.to
-     && cashMarked(request.resource.data.from,'transfer',id) && cashMarked(request.resource.data.to,'transfer',id)
-    ) : (
-     request.resource.data.kind == 'opening' && request.resource.data.keys().hasOnly(['kind','amount','account','date','note','createdBy','createdAt'])
-     && request.resource.data.amount >= 0 && cashId(request.resource.data.account) && cashMarked(request.resource.data.account,'opening',id)
-    ))) && testRunActive();
+    && openingTransferFields(request.resource.data,request.auth.uid,request.time)
+    && (request.resource.data.kind == 'transfer' ? cashMarked(request.resource.data.from,'transfer',id) && cashMarked(request.resource.data.to,'transfer',id)
+     : cashMarked(request.resource.data.account,'opening',id))) && testRunActive();
   }
   match /settings/paymentDetails {
    allow read: if (member(false)) && testRunActive();
@@ -2473,9 +2482,10 @@ service cloud.firestore {
   match /assets/{id} {
    allow read: if (accountActivityOwner()) && testRunActive();
    allow create: if (accountActivityOwner() && request.resource.data.keys().hasOnly(['name','worthPaisa','createdAt','createdBy'])
-    && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 200
-    && request.resource.data.worthPaisa is int && request.resource.data.worthPaisa > 0 && request.resource.data.worthPaisa <= 10000000000
-    && request.resource.data.createdBy == request.auth.uid && request.resource.data.createdAt == request.time) && testRunActive();
+    && assetValue(request.resource.data) && request.resource.data.createdBy == request.auth.uid && request.resource.data.createdAt == request.time) && testRunActive();
+   allow update: if (accountActivityOwner() && assetChange(resource.data,request.resource.data,request.auth.uid,request.time)
+    && (!('sale' in request.resource.data) || request.resource.data.sale.account == ''
+     || saleDeposit(getAfter(pathCashMovements('asset-'+id)).data,request.resource.data.sale,request.time))) && testRunActive();
   }
   match /financeAccounts/{id} {
    allow read: if (administrator() && (resource == null || accountActivityOwner() || resource.data.group == 'bank')) && testRunActive();

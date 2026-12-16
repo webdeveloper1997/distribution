@@ -116,3 +116,22 @@
  .biz form label{flex-basis:100%}
  .biz-month input{max-width:100%}
 }
+
+/* Statement figures share one currency heading and a decimal-aligned edge. */
+.pl-sheet header,.pl-sheet dl>div{display:flex;align-items:baseline;justify-content:space-between;gap:4px 10px;flex-wrap:wrap}
+.pl-sheet header{align-items:center;border-bottom:1px solid #dfe9e3;padding-bottom:14px}
+.biz .pl-sheet h3{margin:0;font-size:20px;letter-spacing:-.04em}
+.pl-sheet header span,.pl-sheet h4{font-size:11px;font-weight:750;letter-spacing:.1em;text-transform:uppercase}
+.pl-sheet header span{color:#186453;background:#eaf5f0;border-radius:7px;padding:5px 9px}
+.pl-sheet h4{color:#537167;margin:20px 0 6px}
+.pl-sheet dl{margin:0}
+.pl-sheet dl>div{padding:8px 0;color:#425952;font-size:clamp(13px,3.6cqi,15px);line-height:1.45}
+.pl-sheet dd{margin:0 0 0 auto;color:#19372f;font-weight:600;font-variant-numeric:tabular-nums lining-nums;text-align:right;letter-spacing:-.01em}
+.pl-sheet .pl-total{border-top:1px solid #d9e5df;margin-top:4px;padding:12px 0 6px;color:#103e33;font-weight:750}
+.pl-sheet .pl-total dd,.pl-sheet .pl-result dd{font-weight:750;font-size:1.1em}
+.pl-sheet .pl-result{background:#e4f5ec;color:#075844;font-weight:750;border-radius:12px;margin-top:8px;padding:15px 12px;font-size:clamp(14px,4cqi,18px)}
+.pl-sheet .pl-result dd{color:inherit}
+.pl-sheet .pl-result[data-negative=true]{background:#fff0ea;color:#9b3425}
+.pl-sheet .pl-total[data-negative=true] dd{color:#9b3425}
+.biz .pl-sheet p{margin-top:13px;font-size:12px}
+.biz .pl-card summary{font-size:13px;color:#36594e}
