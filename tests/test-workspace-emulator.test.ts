@@ -218,3 +218,27 @@ test('accountant purchase, expense, recovery and rejected withdrawal post only a
  assert.equal((await read(c,'cashAccounts/cash')).balance,10000700);
  assert.equal((await read(c,'approvalRequests/'+withdrawal.id)).status,'cancelled');
 });
+
+test('approved DSR copies are shared with every role and only admins can publish a current version',async()=>{
+ const c=await fixture();
+ const {publishDSR,publishApprovedDay}=await import('../lib/publish-dsr');
+ const {makeDailyReport}=await import('../lib/settlement-report');
+ const {approveDay}=await import('../lib/settlement-writes');
+ const actor={uid:c.uid,name:'Test Admin',email:'testing@example.test',role:'admin' as const,active:true as const};
+ const entry=invoice();await saveStockSale(c.db,c.uid,entry,null,await context(c));
+ const saved=decodeEntry(await read(c,'entries/'+entry.id),entry.id);
+ await approveDay(c.db,actor,today(),[saved],[],[],undefined,[]);
+ const approval=await read(c,'settlementReports/'+today());
+ const directory=new Map([['test-retailer',{...await read(c,'retailers/test-retailer'),id:'test-retailer'} as import('../lib/ledger').Retailer]]);
+ const model=makeDailyReport(approval as any,[saved],directory,[],[],[]);
+ await publishApprovedDay(c.db,c.uid,today(),[saved],directory,[]);
+ const body=(await read(c,'publishedDSR/'+today())).body;
+ for(const role of ['accountant','salesman','zic-salesperson'] as const){
+  await changeTestRole(c.db,c,role);
+  assert.equal((await read(c,'publishedDSR/'+today())).body,body);
+  assert.equal((await read(c,'settlementReports/'+today())).version,model.version);
+  await assert.rejects(setDoc(businessDoc(c.db,'publishedDSR',today()),{version:model.version,body,by:c.uid,at:serverTimestamp()}),denied);
+ }
+ await changeTestRole(c.db,c,'admin');
+ await assert.rejects(publishDSR(c.db,c.uid,{...model,version:model.version+1}),/changed/);
+});

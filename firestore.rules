@@ -486,7 +486,7 @@ service cloud.firestore {
     && report.cashRequests.get(id,0) == data.amount;
   }
   match /dsrCashRequests/{id} {
-   allow read: if administrator();
+   allow read: if member(false);
    allow create: if accountActivityOwner() && dsrRequestCreated(request.resource.data,getAfter(pathSettlementReports(request.resource.data.date)).data,id,request.auth.uid,request.time)
     && get(pathStaffDirectory(request.resource.data.staffId)).data.name == request.resource.data.staffName;
    function receiptAcknowledged(next,id) {
@@ -523,8 +523,16 @@ service cloud.firestore {
    allow create,update: if request.auth != null && dsrCloserProfile(currentProfile())
     && dsrCloseFields(request.resource.data,resource == null?null:resource.data,date,request.auth.uid,currentProfile().name,request.time);
   }
+  match /publishedDSR/{date} {
+   allow read: if member(false);
+   allow create,update: if accountActivityOwner()
+    && request.resource.data.keys().hasOnly(['version','body','by','at'])
+    && request.resource.data.by == request.auth.uid && request.resource.data.at == request.time
+    && request.resource.data.body is string && request.resource.data.body.size() <= 850000
+    && request.resource.data.version == get(pathSettlementReports(date)).data.version;
+  }
   match /settlementReports/{date} {
-   allow read: if administrator();
+   allow read: if member(false);
    allow create,update: if accountActivityOwner() && settlementReportFields(request.resource.data,date,request.auth.uid,currentRecorderName(),request.time)
     && request.resource.data.version == (exists(pathSettlementReports(date))?resource.data.version+1:1);
   }
@@ -1914,7 +1922,7 @@ service cloud.firestore {
     && previous.get('balance',0)-previous.get('handoverReserved',0) >= data.amount;
   }
   match /dsrCashRequests/{id} {
-   allow read: if (administrator()) && testRunActive();
+   allow read: if (member(false)) && testRunActive();
    allow create: if (accountActivityOwner() && dsrRequestCreated(request.resource.data,getAfter(pathSettlementReports(request.resource.data.date)).data,id,request.auth.uid,request.time)
     && get(pathStaffDirectory(request.resource.data.staffId)).data.name == request.resource.data.staffName) && testRunActive();
    function receiptAcknowledged(next,id) {
@@ -1939,8 +1947,16 @@ service cloud.firestore {
    allow create,update: if (request.auth != null && dsrCloserProfile(currentProfile())
     && dsrCloseFields(request.resource.data,resource == null?null:resource.data,date,request.auth.uid,currentProfile().name,request.time)) && testRunActive();
   }
+  match /publishedDSR/{date} {
+   allow read: if (member(false)) && testRunActive();
+   allow create,update: if (accountActivityOwner()
+    && request.resource.data.keys().hasOnly(['version','body','by','at'])
+    && request.resource.data.by == request.auth.uid && request.resource.data.at == request.time
+    && request.resource.data.body is string && request.resource.data.body.size() <= 850000
+    && request.resource.data.version == get(pathSettlementReports(date)).data.version) && testRunActive();
+  }
   match /settlementReports/{date} {
-   allow read: if (administrator()) && testRunActive();
+   allow read: if (member(false)) && testRunActive();
    allow create,update: if (accountActivityOwner() && settlementReportFields(request.resource.data,date,request.auth.uid,currentRecorderName(),request.time)
     && request.resource.data.version == (exists(pathSettlementReports(date))?resource.data.version+1:1)) && testRunActive();
   }

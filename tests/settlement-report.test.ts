@@ -13,3 +13,19 @@ test('customer accounts are excluded and merged retailer lineages are reported o
 test('multi-page PDF writes correct binary lengths and cross-reference offsets',()=>{const jpeg=new Uint8Array([255,216,255,217]),bytes=imagePagesPdf([{jpeg,width:1200,height:1697},{jpeg,width:1200,height:1697}]),text=new TextDecoder('latin1').decode(bytes);assert.match(text,/^%PDF-1.4/);assert.match(text,/\/Count 2/);assert.equal((text.match(/\/Subtype \/Image/g)??[]).length,2);const xref=Number(text.match(/startxref\n(\d+)/)![1]);assert.equal(new TextDecoder().decode(bytes.slice(xref,xref+4)),'xref');const rows=text.slice(xref).split('\n').slice(3,11);rows.forEach((row,i)=>assert.equal(new TextDecoder().decode(bytes.slice(Number(row.slice(0,10)),Number(row.slice(0,10))+String(i+1).length+6)),`${i+1} 0 obj`));assert.throws(()=>imagePagesPdf([]),/no pages/);});
 
 test('external and unclassified historical expenses do not enter an approved DSR export',()=>{const f=fixture(),outside={...f.expenses[0],id:'external',origin:'expenses' as const,amount:999999,status:'pending' as const},legacy={...f.expenses[0],id:'legacy',origin:undefined,amount:888888,status:'pending' as const},out=makeDailyReport(f.report,f.entries,new Map([['shop',retailer]]),[...f.expenses,outside,legacy],f.handovers,[]);assert.equal(out.expenses.length,3);assert.equal(out.totals.expenses,8000);assert.equal(out.cash.netCollected,63000);});
+
+import {withConfirmedCash} from '../lib/published-dsr';
+test('all viewers retain the approved report while confirmed cash moves from awaiting receipt to handed over exactly once',()=>{
+ const f=fixture(),out=makeDailyReport(f.report,f.entries,new Map([['shop',retailer]]),f.expenses,f.handovers,[]);
+ const snapshot={...out,cash:{...out.cash,awaitingReceipt:12000}};
+ const receipt={id:'request',date:out.date,reportVersion:out.version,amount:12000,staffId:'t',staffName:'Tajammul',status:'received' as const,approvedName:'Muhammad',approvedBy:'a',approvedAt:'',receivedBy:'i',receivedName:'Imran',receivedAt:''};
+ const updated=withConfirmedCash(snapshot,[receipt,receipt,{...receipt,id:'wrong-date',date:'2020-01-01'},{...receipt,id:'wrong-version',reportVersion:out.version+1}]);
+ assert.equal(updated.cash.handedOver,snapshot.cash.handedOver+12000);
+ assert.equal(updated.cash.companyMovement,snapshot.cash.companyMovement+12000);
+ assert.equal(updated.cash.awaitingReceipt,0);
+ assert.equal(updated.handovers.at(-1)?.createdName,'Imran');
+ assert.deepEqual(withConfirmedCash(updated,[receipt]),updated);
+ assert.deepEqual(updated.accounts,snapshot.accounts);
+ assert.deepEqual(updated.expenses,snapshot.expenses);
+ assert.equal(snapshot.cash.awaitingReceipt,12000);
+});
