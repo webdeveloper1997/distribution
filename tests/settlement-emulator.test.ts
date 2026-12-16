@@ -223,13 +223,12 @@ test('DSR verifies fixed net cash and opens the report before manager receipt, w
  assert.equal(reportMatches(report,[approved],[approvedExpense],[]),true);
  await assert.rejects(getDocFromServer(doc(sales.db,'dsrCashRequests',requestId)),denied);
  await assert.rejects(updateDoc(doc(accountant.db,'dsrCashRequests',requestId),{amount:1}),denied);
- await assert.rejects(answerDSRCash(accountant.db,accountant.profile,request,false),denied);
- await answerDSRCash(admin.db,admin.profile,request,false);
+ await answerDSRCash(accountant.db,accountant.profile,request,false);
  const declined=await read(admin.db,'dsrCashRequests/'+requestId);assert.equal(declined.status,'not-received');
  assert.equal((await read(admin.db,'cashAccounts/cash')).balance,cashBefore);
  const attempts=await Promise.allSettled([answerDSRCash(accountant.db,accountant.profile,declined,true),answerDSRCash(admin.db,admin.profile,declined,true)]);
  if(attempts.every(attempt=>attempt.status==='rejected'))throw new AggregateError(attempts.map(attempt=>attempt.status==='rejected'?attempt.reason:null),'Both receipt attempts failed.');
- await answerDSRCash(admin.db,admin.profile,declined,true);
+ await answerDSRCash(accountant.db,accountant.profile,declined,true);
  const received=await read(admin.db,'dsrCashRequests/'+requestId),handover=await read(admin.db,'cashHandovers/'+receiptId);
  assert.equal(received.status,'received');assert.equal(handover.amount,1800000);assert.equal(received.receivedBy,handover.createdBy);
  assert.equal((await read(admin.db,'cashAccounts/cash')).balance,cashBefore+1800000);assert.equal((await read(admin.db,'staffCashAccounts/'+sales.profile.uid)).balance,0);

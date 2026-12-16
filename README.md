@@ -49,7 +49,7 @@ The management Team view can override the staff attribution of each sale or reco
 
 ### Accountant approvals
 
-Imran submits new sales, recoveries, adjustments, stock purchases and location moves, expenses, bank payments, transfers and cash movements for admin review. Use **Transaction approvals** for these submissions and accountant returns. Both admins retain their existing posting permissions. The DSR remains the staff review workflow.
+Imran submits new sales, recoveries, adjustments, stock purchases and location moves, expenses, bank payments, transfers and cash movements for admin review. Admins use **Transaction approvals** for these submissions and accountant returns. Accountants see pending amounts in red on the existing screens, then green after approval. Both admins retain their existing posting permissions. Imran can confirm staff cash receipts directly in **Cash handovers**, including DSR cash verified by an admin. Confirmation credits Cash in Hand once and requires no further approval. The DSR remains the staff review workflow.
 
 Red figures include requests awaiting approval. Green figures reflect confirmed amounts. A pending credit cannot fund a withdrawal. Rejecting a request removes its projection. The admin posting transaction rechecks balances and inventory, assigns final document numbers and records the review atomically. The request retains the submitter UID and the approved sale or recovery carries it for attribution. Sale returns use the existing pending return records. Only admins can edit posted records. Connect to submit requests and to review them.
 

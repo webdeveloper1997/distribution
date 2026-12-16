@@ -191,12 +191,9 @@ test('cash handover fixtures support recipient confirmations and admin correctio
  assert.equal((await read(c,'staffCashAccounts/'+c.uid)).balance,110000);
  await changeTestRole(c.db,c,'accountant');
  const cash={...await read(c,'staffCashTransfers/test-incoming-cash'),id:'test-incoming-cash'} as import('../lib/staff-transfers').StaffTransfer;
- await assert.rejects(writeStaffTransfer(c.db,profile('accountant'),cash.id,cash,'receive'),denied);
- const id=randomUUID();
- await enqueue(c.db,c.uid,{kind:'handover',id,transferId:cash.id,amount:cash.amount,version:cash.version,date:cash.date,note:cash.note,senderId:cash.senderId});
- await changeTestRole(c.db,c,'admin');
- await decide(c.db,profile('admin'),c.run,{id,...await read(c,'approvalRequests/'+id)} as Approval,true);
+ await writeStaffTransfer(c.db,profile('accountant'),cash.id,cash,'receive');
  assert.equal((await read(c,'cashAccounts/cash')).balance,10010000);
+ await changeTestRole(c.db,c,'admin');
  const received={...await read(c,'staffCashTransfers/'+cash.id),id:cash.id} as import('../lib/staff-transfers').StaffTransfer;
  await writeStaffTransfer(c.db,profile('admin'),cash.id,received,'save',{recipientId:c.uid,recipientName:received.recipientName,recipientKind:'cash',amount:15000,date:received.date,note:''},'Test correction');
  assert.equal((await read(c,'cashAccounts/cash')).balance,10015000);

@@ -9,8 +9,6 @@ import {readAllPages} from '@/lib/firestore-pages';
 import {useStaffDirectory} from '@/lib/use-staff-directory';
 import {money,parseAmount,today} from '@/lib/ledger';
 import {staffTransferQueries} from '@/lib/staff-transfer-queries';
-import {usePreview} from './transaction-approvals';
-import {enqueue} from '@/lib/approval-writes';
 import {writeStaffTransfer} from '@/lib/staff-transfer-writes';
 import {cashTransferRecipient,type StaffTransfer,type TransferInput} from '@/lib/staff-transfers';
 import DSRCashInbox from './dsr-cash-inbox';
@@ -44,7 +42,7 @@ function useTransfers(){
  return {rows,ready,loaded,error,more:rows.length===count,loadMore:()=>setCount(n=>n+30),retry:()=>setAttempt(n=>n+1)};
 }
 export default function StaffTransfers(){
- const preview=usePreview();const {profile,scope}=useAccount(),data=useTransfers(),staff=useStaffDirectory(scope);
+ const {profile,scope}=useAccount(),data=useTransfers(),staff=useStaffDirectory(scope);
  const [wallet,setWallet]=useState<{balance:number;pending:number;handoverReserved:number}|null>(null),[walletReady,setWalletReady]=useState(false),[pendingExpenses,setPendingExpenses]=useState<number|null>(null),[expensesReady,setExpensesReady]=useState(false);
  const [editing,setEditing]=useState<StaffTransfer|'new'|null>(null),[receiving,setReceiving]=useState<StaffTransfer|null>(null),[cancelling,setCancelling]=useState<StaffTransfer|null>(null),[history,setHistory]=useState<StaffTransfer|null>(null),[notice,setNotice]=useState('');
  useEffect(()=>{
@@ -56,13 +54,13 @@ export default function StaffTransfers(){
  const available=wallet&&pendingExpenses!==null?wallet.balance+wallet.pending-wallet.handoverReserved-pendingExpenses:0;
  function done(message:string){setEditing(null);setReceiving(null);setCancelling(null);setNotice(message);}
  return <section className="staff-transfers-page">
- {profile.role==='admin'&&<DSRCashInbox/>}{!!preview.handovers.size&&<p className='pending-balance'>Cash receipt pending admin approval</p>}
+ {hasAdminPermissions(profile.role)&&<DSRCashInbox/>}
  <div className="staff-transfer-toolbar">{profile.role==='zic-salesperson'&&<><div className="staff-transfer-available"><span>Cash to hand over</span><strong className={wallet?.pending||pendingExpenses?'pending-balance':'verified-balance'}>PKR {wallet&&pendingExpenses!==null?money(available):'—'}</strong>{!!wallet?.handoverReserved&&<small>PKR {money(wallet.handoverReserved)} awaiting receipt</small>}</div><button className="primary" disabled={!data.ready||!walletReady||!expensesReady} onClick={()=>{setNotice('');setEditing('new');}}><Plus size={19}/>Hand over cash</button></>}</div>
  {notice&&<p className="inventory-save-notice" role="status"><Check size={17}/>{notice}</p>}
  {data.error&&<p className="alert" role="alert">{data.error}<button className="text-button" onClick={data.retry}>Retry</button></p>}
  {!data.ready&&<p className="quiet">{data.loaded?'Saved handovers · connect to make changes.':'Loading handovers…'}</p>}
  <div className="staff-transfer-list">{data.rows.map(row=>{
-  const canEdit=row.status!=='cancelled'&&(profile.role==='admin'||row.status==='pending'&&row.senderId===profile.uid),canReceive=!preview.handovers.has(row.id)&&row.status==='pending'&&row.recipientId===profile.uid&&profile.role===(row.recipientKind==='staff'?'salesman':'accountant');
+  const canEdit=row.status!=='cancelled'&&(profile.role==='admin'||row.status==='pending'&&row.senderId===profile.uid),canReceive=row.status==='pending'&&row.recipientId===profile.uid&&profile.role===(row.recipientKind==='staff'?'salesman':'accountant');
   return <article className={'staff-transfer-card '+row.status} key={row.id}>
    <div className="staff-transfer-top"><span className="staff-transfer-icon"><ArrowLeftRight size={22}/></span><div><strong>{row.senderName} → {row.recipientName}</strong><small>{row.date} · {row.recipientKind==='cash'?'Cash in hand':'Staff cash'}</small></div><b className={row.status==='pending'?'pending-balance':row.status==='received'?'verified-balance':''}>PKR {money(row.amount)}</b></div>
    <span className={'staff-transfer-status '+row.status}>{row.status==='pending'?'Awaiting receipt':row.status==='received'?'Received':'Cancelled'}</span>
@@ -76,7 +74,7 @@ export default function StaffTransfers(){
  {data.loaded&&!data.rows.length&&<div className="empty"><ArrowLeftRight size={28}/><p>No cash handovers.</p></div>}
  {data.more&&<button className="secondary full" onClick={data.loadMore}>Show more handovers</button>}
  {editing&&<TransferEditor key={editing==='new'?'new':editing.id} transfer={editing==='new'?null:editing} available={available} recipients={staff.filter(s=>s.active!==false&&s.uid!==profile.uid&&cashTransferRecipient(s.role,s.name))} onClose={()=>setEditing(null)} onSaved={()=>done(editing==='new'?'Cash handover submitted.':'Cash handover updated.')}/>}
- {receiving&&<TransferConfirmation transfer={receiving} receive onClose={()=>setReceiving(null)} onSaved={()=>done(profile.role==='accountant'?'Receipt pending admin approval.':'Cash receipt confirmed.')}/>}
+ {receiving&&<TransferConfirmation transfer={receiving} receive onClose={()=>setReceiving(null)} onSaved={()=>done('Cash receipt confirmed.')}/>}
  {cancelling&&<TransferConfirmation transfer={cancelling} receive={false} onClose={()=>setCancelling(null)} onSaved={()=>done('Cash handover cancelled.')}/>}
  {history&&<TransferHistory transfer={history} onClose={()=>setHistory(null)}/>}
  </section>;
@@ -103,7 +101,7 @@ function TransferConfirmation({transfer,receive,onClose,onSaved}:{transfer:Staff
  const {profile}=useAccount(),[busy,setBusy]=useState(false),[error,setError]=useState(''),lock=useRef(false);
  return <TransferDialog title={receive?'Confirm cash receipt':'Cancel cash handover'} busy={busy} onClose={onClose}><p className="staff-transfer-confirm-amount">PKR {money(transfer.amount)}</p><p>{transfer.senderName} → {transfer.recipientName}</p><p className="input-hint">{receive?'Confirm after receiving this cash. Your name and receipt time will be recorded.':'This pending handover will be cancelled.'}</p>{error&&<p className="alert" role="alert">{error}</p>}<button className="primary full" disabled={busy} onClick={async()=>{
   if(lock.current)return;setError('');if(!navigator.onLine){setError('Connect before confirming.');return;}lock.current=true;setBusy(true);
-  try{if(receive&&profile.role==='accountant')await enqueue(db,profile.uid,{kind:'handover',id:crypto.randomUUID(),transferId:transfer.id,version:transfer.version,amount:transfer.amount,date:transfer.date,note:transfer.note,senderId:transfer.senderId});else await writeStaffTransfer(db,profile,transfer.id,transfer,receive?'receive':'cancel');onSaved();}catch(e){lock.current=false;setBusy(false);setError(failure(e));}
+  try{await writeStaffTransfer(db,profile,transfer.id,transfer,receive?'receive':'cancel');onSaved();}catch(e){lock.current=false;setBusy(false);setError(failure(e));}
  }}>{busy?'Saving…':receive?'Confirm receipt':'Confirm cancellation'}</button></TransferDialog>;
 }
 type TransferEvent={id:string;action:string;actorName:string;reason:string;createdAt:unknown;before:Partial<StaffTransfer>;after:StaffTransfer};

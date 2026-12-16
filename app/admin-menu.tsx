@@ -29,13 +29,13 @@ export const ADMIN_SECTIONS=[
  {id:'retailer-credit',label:'Retailer Credit Review',icon:TrendingUp},
  {id:'settings',label:'Settings',icon:Settings},
 ] as const;
-export function availableSections(role:string){return ADMIN_SECTIONS.filter(section=>(section.id==='family-friends'||section.id==='assets'||section.id==='retailer-credit')?role==='admin':(hasAdminPermissions(role)&&section.id!=='account-activity')||(role==='admin'&&section.id==='account-activity')||section.id==='staff-transfers'||section.id==='inventory'||section.id==='expenses'||section.id==='printer-settings'||section.id==='settings');}
+export function availableSections(role:string){return ADMIN_SECTIONS.filter(section=>(section.id==='approvals'||section.id==='family-friends'||section.id==='assets'||section.id==='retailer-credit')?role==='admin':(hasAdminPermissions(role)&&section.id!=='account-activity')||(role==='admin'&&section.id==='account-activity')||section.id==='staff-transfers'||section.id==='inventory'||section.id==='expenses'||section.id==='printer-settings'||section.id==='settings');}
 export default function AdminMenu({current,retailersSelected,activitySelected,onClose,onSelect,onRetailers,onActivity,onManageTags}:{current?:AdminSection;retailersSelected:boolean;activitySelected:boolean;onClose:()=>void;onSelect:(section:AdminSection)=>void;onRetailers:()=>void;onActivity:()=>void;onManageTags:()=>void}){
  const {waiting}=usePreview();
  const {profile,signOut,testing}=useAccount();const panel=useRef<HTMLElement>(null);
  const [dsrCashWaiting,setDSRCashWaiting]=useState(false);
  useEffect(()=>{
-  if(profile.role!=='admin')return;
+  if(!hasAdminPermissions(profile.role))return;
   return onSnapshot(query(collection(db,'dsrCashRequests'),where('status','in',['pending','not-received']),limit(1)),s=>setDSRCashWaiting(!s.empty),()=>setDSRCashWaiting(false));
  },[profile.uid,profile.role]);
  useEffect(()=>{

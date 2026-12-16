@@ -57,7 +57,9 @@ export function projections(requests:Approval[],returns:Entry[]=[]){
   if(status!=='pending'||!d)continue;
   switch(d.kind){
    case 'ledger':for(const row of d.rows){entries.push({...row,createdBy:uid,createdName:'Accountant',createdRole:'accountant',status:'pending'});if(row.paymentAccount)add(cash,row.paymentAccount,row.amount);}break;
-   case 'handover':if(handovers.has(d.transferId))break;handovers.add(d.transferId);add(cash,'cash',d.amount);add(outgoing,d.senderId,d.amount);break;
+   // Older receipt requests remain reviewable. Cash handovers now confirm
+   // directly, so these requests must not duplicate their cash effect.
+   case 'handover':break;
    case 'bank-payment':add(financing,d.financeId,-d.amount);add(cash,d.account,-d.amount);break;
    case 'transfer':transfers.push(d);add(cash,d.from,-d.amount);add(cash,d.to,d.amount);break;
    case 'deposit':case 'withdrawal':add(cash,d.account,d.kind==='deposit'?d.amount:-d.amount);break;
