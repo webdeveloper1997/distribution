@@ -1,23 +1,17 @@
 'use client';
 import {useEffect,useState,type ReactNode} from 'react';
 import {BarChart3,RefreshCw} from 'lucide-react';
-import {money,today,daysBetween,type Entry} from '@/lib/ledger';
+import {money,today,daysBetween,type Entry,type Retailer} from '@/lib/ledger';
 import {hasAdminPermissions} from '@/lib/account-access';
-import {personalReport} from '@/lib/business-report';
+import {businessReport,personalReport} from '@/lib/business-report';
 import {loadBusinessReport,loadZicProducts} from '@/lib/business-reader';
 import {useAccount} from './auth-gate';
+import {divide,type Source} from '@/lib/management';
+import {Management,DivisionSummary,CreditImpact} from './management';
+import {Bars,Lines,rs,litres} from './report-ui';
 import './business-analytics.css';
 
-type Report=Awaited<ReturnType<typeof loadBusinessReport>>;
-const litres=(ml:number)=>(ml/1000).toLocaleString('en-PK',{maximumFractionDigits:3})+' L';
-const rs=(n:number|null)=>n===null?'Under review':(n<0?'−Rs. ':'Rs. ')+money(Math.abs(n));
-function Lines({rows}:{rows:[string,number|null][]}){
- return <div>{rows.map(([key,value])=><div className="biz-line" key={key}><span>{key}</span><b>{rs(value)}</b></div>)}</div>;
-}
-function Bars({title,rows,format=rs}:{title:string;rows:[string,number][];format?:(v:number)=>string}){
- const max=Math.max(1,...rows.map(([,v])=>Math.abs(v)));
- return <article><h3>{title}</h3>{!rows.length&&<p>No activity in this period.</p>}{rows.map(([name,value],i)=><div key={i} className="biz-bar"><div className="biz-line"><span>{name}</span><b>{format(value)}</b></div><div><i style={{width:Math.abs(value)*100/max+'%',background:value<0?'#b64337':undefined}}/></div></div>)}</article>;
-}
+type Report=ReturnType<typeof businessReport>;
 function Results({r,view}:{r:Report;view:string}){
  const t=r.total,team=[...r.team],products=[...r.products].sort((a,b)=>b[1].ml-a[1].ml);
  return <>
@@ -36,9 +30,10 @@ function Results({r,view}:{r:Report;view:string}){
  {view==='Team'&&<>
  <div className="biz-hero"><small>Approved recoveries</small><strong>{rs(t.received)}</strong><span>Excludes offsets and handovers</span></div>
  <Bars title="Sales before returns" rows={team.filter(([,m])=>m.sold).map(([n,m])=>[n,m.sold])}/>
- <Bars title="Recoveries by recorder" rows={team.filter(([,m])=>m.received).map(([n,m])=>[n,m.received])}/>
- <article><h3>Team breakdown</h3><p>Customers sales default to Imran. Other sales and receipts use the recorded author. Entries made on behalf of others may need review. Returns are shown separately.</p>
- {team.map(([n,m])=><details key={n}><summary>{n} · {m.count} invoices</summary><Lines rows={[['Sales',m.sold],['Returns recorded',m.returned],['Recoveries',m.received]]}/></details>)}</article></>}
+ <Bars title="Recoveries by collector" rows={team.filter(([,m])=>m.received).map(([n,m])=>[n,m.received])}/>
+ <Bars title="Net litres by staff member" rows={team.filter(([,m])=>m.ml).map(([n,m])=>[n,m.ml])} format={litres}/>
+ <article><h3>Team breakdown</h3><p>Customers sales default to Imran. Other sales and receipts default to the recorder. Correct team attribution in Supply → Allocate posted transactions. Returns are shown separately.</p>
+ {team.map(([n,m])=><details key={n}><summary>{n} · {m.count} invoices</summary><Lines rows={[['Sales',m.sold],['Returns recorded',m.returned],['Recoveries',m.received]]}/><p>{litres(m.ml)} net · {litres(m.zic)} ZIC</p></details>)}</article></>}
  {view==='Litres'&&<>
  <div className="biz-hero"><small>Net litres sold · all brands</small><strong>{litres(t.ml)}</strong><span>{litres(t.zic)} ZIC · {litres(t.bought)} purchased across brands</span></div>
  {(r.unknown>0||r.unknownBrand>0)&&<p role="alert">Partial volume data. Some records lack a pack size or brand.</p>}
@@ -48,25 +43,29 @@ function Results({r,view}:{r:Report;view:string}){
  <Bars title="Litres purchased by product" rows={products.filter(([,m])=>m.bought).sort((a,b)=>b[1].bought-a[1].bought).map(([id,m])=>[r.productNames.get(id)!,m.bought])} format={litres}/></>}
  </>;
 }
-export default function BusinessAnalytics({credit,entries=[],status}:{credit?:ReactNode;entries?:Entry[];status?:string}){
+export default function BusinessAnalytics({credit,entries=[],status,directory}:{directory:Map<string,Retailer>;credit?:ReactNode;entries?:Entry[];status?:string}){
  const {profile,scope}=useAccount();
  if(!hasAdminPermissions(profile.role))return <Personal key={scope+profile.role} entries={entries} status={status} uid={profile.uid} zic={profile.role==='zic-salesperson'}>{credit}</Personal>;
- return <Dashboard key={scope} credit={credit}/>;
+ return <Dashboard key={scope} credit={credit} history={entries} directory={directory} status={status}/>;
 }
-function Dashboard({credit}:{credit?:ReactNode}){
+function Dashboard({credit,history,directory,status}:{credit?:ReactNode;history:Entry[];directory:Map<string,Retailer>;status?:string}){
+ const [division,setDivision]=useState('Oil');
  const now=today(),start=now.slice(0,8)+'01';
  const [view,setView]=useState('Results'),[from,setFrom]=useState(start),[to,setTo]=useState(now);
- const [period,setPeriod]=useState({from:start,to:now}),[report,setReport]=useState<Report>(),[error,setError]=useState('');
+ const [period,setPeriod]=useState({from:start,to:now}),[report,setReport]=useState<Source>(),[error,setError]=useState('');
  useEffect(()=>{
   let active=true;
   setReport(undefined);setError('');
-  loadBusinessReport(period.from,period.to).then(r=>{if(active)setReport(r);}).catch(e=>{if(active)setError(e.message);});
+  loadBusinessReport(period.from,period.to,history,directory).then(r=>{if(active)setReport(r);}).catch(e=>{if(active)setError(e.message);});
   return()=>{active=false;};
  },[period]);
+ const d=report?{...report,history,directory}:undefined;
  const valid=from&&to&&from<=to&&to<=now&&daysBetween(from,to)<93;
  return <section className="biz" aria-label="Business analytics">
- <div className="biz-tabs">{['Results','Team','Litres',...(credit?['Credit']:[])].map(v=><button key={v} aria-pressed={v===view} onClick={()=>setView(v)}>{v}</button>)}</div>
+ <div className="biz-tabs">{['Results','Team','Litres','Targets','Stock','Customers','Cash','Supply',...(credit?['Credit']:[])].map(v=><button key={v} aria-pressed={v===view} onClick={()=>setView(v)}>{v}</button>)}</div>
  {view==='Credit'?credit:<>
+ {['Results','Team','Litres','Customers'].includes(view)&&<div className="biz-tabs">{['Oil','Supply','Company'].map(s=><button key={s} aria-pressed={division===s} onClick={()=>setDivision(s)}>{s}</button>)}</div>}
+ {view==='Targets'||view==='Cash'?<p>Uses the saved scheme dates or today’s balances. Refresh to update.</p>:null}
  <form onSubmit={e=>{e.preventDefault();if(valid)setPeriod({from,to});}}>
  <label>From<input required type="date" max={now} value={from} onChange={e=>setFrom(e.target.value)}/></label>
  <label>Through<input required type="date" max={now} value={to} onChange={e=>setTo(e.target.value)}/></label>
@@ -74,7 +73,10 @@ function Dashboard({credit}:{credit?:ReactNode}){
  {!valid&&<p>Choose up to 93 days ending today or earlier.</p>}
  <div className="biz-caption"><BarChart3 size={16}/> {period.from} – {period.to} · PKR</div>
  {period.from<'2026-12-01'&&<p>Before 1 December 2026, history may be incomplete.</p>}
- {error?<p role="alert">Report unavailable. {error} Use Refresh to retry.</p>:report?<Results r={report} view={view}/>:<p role="status">Checking approved transactions…</p>}
+ {error?<p role="alert">Report unavailable. {error} Use Refresh to retry.</p>:d?<>{status!=='All changes synced'&&<p role="alert">Ledger sync incomplete. Balances and historical activity may be partial. {status}</p>}
+ {['Results','Team','Litres'].includes(view)?<>
+ {view==='Results'&&division==='Company'&&<DivisionSummary d={d}/>}
+ <Results r={divide(d,division).report} view={view}/>{view==='Results'&&<CreditImpact d={d} division={division}/>}</>:<Management key={view+period.from+period.to} view={view} d={d} division={division} update={plans=>setReport({...d,plans})}/>}</>:<p role="status">Checking approved transactions…</p>}
  </>}</section>;
 }
 

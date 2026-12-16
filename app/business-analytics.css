@@ -21,3 +21,26 @@
 .biz-bar{margin-bottom:10px}
 .biz-bar>div:last-child,.biz-bar i{display:block;height:8px;background:#eef2ed;border-radius:8px}
 .biz-bar i{background:#27816a}
+.biz .biz-tabs{flex-wrap:wrap}
+.biz .biz-tabs button{flex:1 0 20%;min-width:66px}
+.biz .biz-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr));gap:10px;margin:12px 0;align-items:end}
+.biz .biz-fields label,.biz .biz-field{display:grid;gap:5px;font-weight:600;font-size:12px;min-width:0}
+.biz .biz-fields input,.biz .biz-fields select,.biz .biz-field input,.biz .biz-field select{width:100%;min-width:0;max-width:100%;font-size:14px;padding:9px;border-radius:10px;border:1px solid #cedbd3;background:#fff;color:#163e34;min-height:42px}
+.biz .biz-action{border:1px solid #a7c2b2;border-radius:10px;padding:10px 14px;color:#194c40;background:#f5faf7;font-weight:650;min-height:42px;margin:6px 6px 4px 0}
+.biz .biz-action:disabled{opacity:.55}
+.biz .biz-table{overflow-x:auto;max-height:470px}
+.biz table{width:100%;font-size:13px;white-space:nowrap;border-collapse:collapse;text-align:right}
+.biz th,.biz td{padding:11px 8px;border-bottom:1px solid #e6eee9}
+.biz th{position:sticky;top:0;background:#eef4eb;color:#365849}
+.biz td:first-child,.biz th:first-child{text-align:left;white-space:normal;min-width:110px}
+.biz progress{width:100%;height:14px;accent-color:#8fc987}
+.biz .biz-msg{position:sticky;bottom:90px;padding:10px;background:#e7f3df;color:#24583b;border-radius:12px;z-index:2}
+.biz .biz-msg[role=alert]{background:#ffede3;color:#8d321d}
+.biz .biz-tick{display:flex;gap:8px;align-items:center;margin:12px 0}
+.biz .biz-tick input{width:18px;height:18px}
+
+.biz .biz-tabs:has(button:nth-child(8)){display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+.biz .biz-tabs:has(button:nth-child(8)) button{min-width:0;font-size:12px}
+.biz .biz-table tr:nth-child(even){background:#f7faf8}
+.biz .biz-table th:first-child,.biz .biz-table td:first-child{position:sticky;left:0;background:#f2f7f4;max-width:130px;white-space:normal}
+.biz .biz-table th:first-child{z-index:1}

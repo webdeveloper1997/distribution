@@ -2,12 +2,12 @@ import {itemSalesSummary} from './dsr-item-sales';
 import type {Entry} from './ledger';
 import type {TradeLine} from './stock-trade';
 
-export type CostRow={entryId:string;revenuePaisa?:number;costPaisa?:number;revenueReversalPaisa?:number;cogsReversalPaisa?:number};
+export type CostRow={allocations?:{id:string;pieces:number;productId:string;costPaisa:number}[];entryId:string;revenuePaisa?:number;costPaisa?:number;revenueReversalPaisa?:number;cogsReversalPaisa?:number};
 export type CatalogRow={brandId:string;volumeMl:number|null;name:string;kind:string};
 export type Spend={categoryName:string;amount:number;status:string};
 export type Purchase={kind:string;items?:TradeLine[];vendorId:string};
 export type ReportInput={
- entries:Entry[];expenses:Spend[];costs:Map<string,CostRow>;catalog:Map<string,CatalogRow>;
+ attribution?:Map<string,string>;entries:Entry[];expenses:Spend[];costs:Map<string,CostRow>;catalog:Map<string,CatalogRow>;
  purchases:Purchase[];customers:Set<string>;staff:Map<string,string>;
 };
 const metrics=()=>({sold:0,returned:0,received:0,ml:0,zic:0,bought:0,zicBought:0,count:0});
@@ -49,7 +49,7 @@ export function businessReport(data:ReportInput){
   const refund=e.type==='sale-return',sale=e.type==='sale'||e.type==='cash-sale';
   const recorder=staff.get(e.createdBy||'')||e.createdName?.trim()||'Unassigned';
   const owner=((sale||refund)&&customers.has(e.retailerId))||(e.createdRole==='accountant'&&/^imran\b/i.test(recorder))?'Imran':recorder;
-  const person=row(team,owner);
+  const person=row(team,data.attribution?.get(e.id)||owner);
   if(e.type==='recovery'){total.received+=e.amount;person.received+=e.amount;continue;}
   invoices.push(e);
   const c=costs.get(e.id),value=refund?c?.cogsReversalPaisa:c?.costPaisa;

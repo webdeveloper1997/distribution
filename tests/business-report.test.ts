@@ -39,3 +39,66 @@ test('personal ZIC sales isolate discounted mixed invoice lines and exclude othe
  assert.deepEqual([...r.volumes],[['ZIC',1400]]);
  assert.equal(personalReport([sale],'h','2026-11').sales,0);
 });
+
+import {capital,checkPlan,divide,incentive,insights,profitBridge,terms,type Source,type Scheme} from '../lib/management';
+const scheme:Scheme={title:'Q4',vendor:'v',from:'2026-10-01',to:'2026-12-25',target:1400,extra:null,carry:0,carryCredit:0,basis:'Purchases',rates:[{product:'z',price:10000,from:'2026-12-01',to:'2026-12-02'}],exclude:[],bonusOnlyRated:false,confirmed:null,used:0,reference:''};
+function fixture():Source{
+ return {...source,catalog:new Map(source.catalog).set('o',{brandId:'other',volumeMl:3000,name:'Other',kind:'fluid'}),entries:[sale],history:[sale],stock:[],directory:new Map(),vendors:[],cash:10000,bank:[],plans:[],from:'2026-12-01',to:'2026-12-15',now:'2026-12-15',
+ costs:new Map([['s',{...source.costs.get('s')!,allocations:[{id:'p',productId:'z',pieces:1,costPaisa:200},{id:'opening',productId:'o',pieces:1,costPaisa:400}]}]]),
+ expenses:[{id:'rent',status:'approved',categoryName:'Rent',amount:100,date:'2026-12-02',description:'Desk'}],
+ purchases:[{...source.purchases[0],id:'p',amount:1000,date:'2026-12-02',number:'P',payment:'credit'}]};
+}
+test('scheme respects vendor, pack size, rate dates, threshold, additions and returns',()=>{
+ const d=fixture(),r=incentive(d,scheme);
+ assert.deepEqual([r.volume,r.gap,r.scenario(0),r.scenario(1000),r.scenario(2000)],[1400,0,14000,15400,16800]);
+ assert.equal(incentive(d,{...scheme,vendor:'other'}).volume,0);
+ assert.equal(incentive(d,{...scheme,exclude:['z']}).base,0);
+ d.history.push(returned);
+ assert.equal(incentive(d,{...scheme,basis:'Sales'}).volume,700);
+ assert.throws(()=>terms.parse({...scheme,rates:[...scheme.rates,...scheme.rates]}));
+ assert.throws(()=>checkPlan('op-scheme-injected',{type:'scheme',terms:scheme}));
+ assert.throws(()=>checkPlan('admin-claim-1',{type:'claim',title:'Prior',vendor:'v',due:100,issued:90,used:91}));
+});
+test('credit follows sold purchase lots once and prior balance stays outside profit',()=>{
+ const d=fixture();
+ d.plans=[{id:'admin-scheme-1',version:1,plan:{type:'scheme',terms:scheme}},{id:'admin-claim-1',version:1,plan:{type:'claim',title:'Prior',vendor:'v',due:5600000,issued:0,used:0}}];
+ assert.equal(profitBridge(d).conditional,7000);
+ d.plans[0].plan={type:'scheme',terms:{...scheme,confirmed:14000,used:12000}};
+ assert.deepEqual(profitBridge(d),{confirmed:7000,conditional:0,unmatched:0});
+});
+test('supply orders split expenses without duplicating company cost or sales',()=>{
+ const d=fixture(),job='op-order-1';
+ d.plans=['es','xrent','vp'].map(k=>({id:'op-allocation-'+k,version:1,plan:{type:'allocation',line:'Supply',job,...(k==='xrent'?{share:40}:{})}}));
+ assert.equal(divide(d,'Supply').report.result,260);
+ assert.equal(divide(d,job).report.result,260);
+ assert.equal(divide(d,'Oil').report.result,-60);
+ assert.equal(divide(d,'Company').report.result,200);
+ assert.equal(incentive(d,scheme).volume,0);
+});
+test('forecast counts bank maturity once and excludes closed plans and unlikely receipts from firm cash',()=>{
+ const d=fixture();
+ d.bank=[{name:'Bank',maturityDate:'2026-12-23',outstandingPaisa:4000}];
+ d.plans=[false,true].map(closed=>({id:String(closed),version:1,plan:{type:'flow',title:'Receipt',date:'2026-12-18',direction:'In',amount:1000,certain:false,closed}}));
+ const {forecast}=capital(d,[],0);
+ assert.deepEqual(forecast.map(f=>f.closing),[10000,6000,6000,6000]);
+ assert.equal(forecast[0].likely,1000);
+});
+test('customer balances include prior advances and product profit uses FIFO allocations',()=>{
+ const d=fixture();
+ d.directory.set('c',{id:'c',name:'Test',opening:[-300,0,0,0],asOf:'2026-11-28'} as any);
+ d.stock=[{id:'z',name:'ZIC',quantityPieces:2,costBasis:'piece',costPaisa:100,brandId:'zic'} as any];
+ const a=insights(d);
+ assert.equal(a.customers[0].profit,300);
+ assert.equal(a.customers[0].balance,600);
+ assert.equal(a.stock[0].gross,340);
+ assert.equal(a.stock[0].cover,null);
+});
+test('staff attribution corrections apply separately without changing the underlying journal',()=>{
+ const d=fixture();
+ d.entries.push({...sale,type:'recovery',id:'receipt',amount:200});
+ d.plans=[{id:'op-allocation-ereceipt',version:1,plan:{type:'allocation',actor:'Tajammul',job:'',line:'Oil'}}];
+ const {report}=divide(d,'Company');
+ assert.equal(report.team.get('Imran')?.sold,900);
+ assert.equal(report.team.get('Tajammul')?.received,200);
+ assert.equal(d.entries[1].createdName,'Hassan');
+});

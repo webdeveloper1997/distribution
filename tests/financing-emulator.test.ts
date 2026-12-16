@@ -115,3 +115,19 @@ test('accountant can manage bank financing but cannot read or create family reco
   assert.ok((await getDocsFromServer(query(collection(c.db,table),where(key,'==',val)))).size);
  }
 });
+test('only admin sets incentive rules, managers share operations and stale versions fail',async()=>{
+ const a=await client(),c=await client('accountant'),s=await client('salesman'),z=await client('zic-salesperson');
+ const plan='analyticsPlans/'+prefix,op='analyticsPlans/op-'+prefix;
+ paths.add(plan);paths.add(op);
+ const save=(actor:typeof a,path:string,version=1)=>setDoc(doc(actor.db,path),{body:'{}',version,by:actor.uid,at:serverTimestamp()});
+ await assert.rejects(save(c,plan),denied);
+ await save(a,plan);
+ await save(c,op);
+ await assert.rejects(save(c,op),denied);
+ await save(a,op,2);
+ for(const actor of [s,z]){
+  await assert.rejects(read(actor.db,plan),denied);
+  await assert.rejects(save(actor,op,3),denied);
+ }
+ await assert.rejects(deleteDoc(doc(c.db,op)),denied);
+});
