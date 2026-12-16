@@ -108,8 +108,10 @@ export function insights(d:Source){
  const records=new Map<string,Entry[]>(),ordinary=new Map<string,number>();
  const root=(id:string)=>canonicalRetailerId(id,d.directory);
  for(const e of d.history){
-  if(e.status!=='approved')continue;
+  // Aging uses the same complete history as the ledger. Older confirmed
+  // entries have no status; creditLedger excludes pending and cancelled rows.
   const id=root(e.retailerId),list=records.get(id)||[];list.push(e);records.set(id,list);
+  if(e.status!=='approved')continue;
   if(e.type==='sale'||e.type==='cash-sale')for(const l of e.items||[])if(e.date>(last.get(l.productId)||''))last.set(l.productId,e.date);
  }
  for(const e of d.entries){

@@ -102,3 +102,47 @@ test('staff attribution corrections apply separately without changing the underl
  assert.equal(report.team.get('Tajammul')?.received,200);
  assert.equal(d.entries[1].createdName,'Hassan');
 });
+
+import {confirmedLedger,creditLedger,type Retailer} from '../lib/ledger';
+test('customer aging includes legacy recoveries and reconciles to the confirmed retailer ledger',()=>{
+ const d=fixture();
+ const retailer={id:'legacy',name:'Legacy balance fixture',opening:[0,30970000,0,0],asOf:'2026-11-01',balanceVerified:true} as Retailer;
+ d.directory=new Map([[retailer.id,retailer]]);
+ d.entries=[];
+ d.history=[{id:'old-recovery',retailerId:retailer.id,type:'recovery',amount:10000000,date:'2026-11-19',createdAt:'2026-11-19T12:00:00Z'},
+ ...(['pending','cancelled'] as const).map(status=>({id:status,retailerId:retailer.id,type:'recovery',amount:5000000,date:'2026-12-02',createdAt:'2026-12-02T12:00:00Z',status}))] as Entry[];
+ const row=insights(d).customers[0];
+ assert.equal(row.balance,20970000);
+ assert.equal(row.overdue,20970000);
+ assert.equal(row.balance,confirmedLedger(retailer,d.history,d.now,d.directory).balance);
+ assert.equal(capital(d,[row],0).receivable,20970000);
+});
+
+test('old recoveries clear opening debt while a new credit sale can have a current balance without overdue debt',()=>{
+ const d=fixture(),r={id:'oil',name:'Mixed age fixture',asOf:'2026-10-01',opening:[0,30706000,0,0]} as Retailer;
+ d.directory=new Map([[r.id,r]]);
+ d.history=[
+ {id:'old-one',type:'recovery',amount:17948500,date:'2026-10-25'},
+ {id:'old-two',type:'recovery',amount:12491500,date:'2026-11-08'},
+ {id:'new-sale',type:'sale',amount:2584000,date:'2026-12-13',status:'approved'},
+ {id:'new-recovery',type:'recovery',amount:1500000,date:'2026-12-13',status:'approved'}
+ ].map(e=>({...e,retailerId:r.id,createdAt:e.date+'T12:00:00Z'})) as Entry[];
+ const row=insights(d).customers[0];
+ assert.equal(row.balance,1350000);
+ assert.equal(row.overdue,0);
+ assert.equal(row.balance,confirmedLedger(r,d.history,d.now,d.directory).balance);
+});
+
+test('merged account aging retains original legacy histories and matches the shared ledger',()=>{
+ const d=fixture(),a={id:'a',name:'Source',asOf:'2026-10-01',opening:[0,100000,0,0],mergedInto:'root'} as Retailer;
+ const root={id:'root',name:'Merged',asOf:'2026-12-01',opening:[0,0,0,0],mergeSourceIds:['a'],mergedAt:'2026-12-01T12:00:00Z'} as Retailer;
+ d.directory=new Map([[a.id,a],[root.id,root]]);
+ d.history=[
+ {id:'legacy',retailerId:a.id,type:'recovery',amount:40000,date:'2026-11-01',createdAt:'2026-11-01T12:00:00Z'},
+ {id:'late-source',retailerId:a.id,type:'recovery',amount:10000,date:'2026-12-02',createdAt:'2026-12-02T12:00:00Z',status:'approved'}
+ ] as Entry[];
+ const row=insights(d).customers[0],expected=creditLedger(root,d.history,d.now,d.directory);
+ assert.equal(insights(d).customers.length,1);
+ assert.deepEqual([row.balance,row.overdue],[expected.balance,expected.overdue]);
+ assert.equal(row.balance,50000);
+});
