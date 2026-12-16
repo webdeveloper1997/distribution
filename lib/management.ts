@@ -209,3 +209,18 @@ export function profitBridge(d:Source){
  }
  return {conditional,confirmed,unmatched};
 }
+
+// Split the same Oil population used by the consolidated P&L. Shared costs stay there.
+export function oilChannels(d:Source){
+ const {input,report}=divide(d,'Oil'),tags=allocations(d.plans);
+ const groups:{Distribution:Entry[];Wholesale:Entry[]}={Distribution:[],Wholesale:[]};
+ for(const e of input.entries){
+  const original=e.returnInfo?.sourceSaleId;
+  const wholesale=tags.get('e'+e.id)?.wholesale
+   ??(original?tags.get('e'+original)?.wholesale:undefined)
+   ??d.customers.has(e.retailerId);
+  groups[wholesale?'Wholesale':'Distribution'].push(e);
+ }
+ const channel=(entries:Entry[])=>businessReport({...input,entries,expenses:[],purchases:[]});
+ return {Combined:report,Distribution:channel(groups.Distribution),Wholesale:channel(groups.Wholesale)};
+}

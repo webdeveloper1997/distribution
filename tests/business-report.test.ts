@@ -146,3 +146,18 @@ test('merged account aging retains original legacy histories and matches the sha
  assert.deepEqual([row.balance,row.overdue],[expected.balance,expected.overdue]);
  assert.equal(row.balance,50000);
 });
+
+import {oilChannels} from '../lib/management';
+test('oil channels reconcile after returns, explicit overrides and supply exclusions',()=>{
+ const d=fixture();
+ d.entries.push({...returned,returnInfo:{...returned.returnInfo!,sourceSaleId:'s'}},{...sale,id:'w',type:'cash-sale'}, {...sale,id:'supply'}, {...sale,id:'pending',status:'pending'});
+ d.costs.set('w',{entryId:'w',revenuePaisa:900,costPaisa:990});
+ d.costs.set('r',source.costs.get('r')!);
+ d.plans=['s','supply'].map(id=>({id:'op-allocation-e'+id,version:1,plan:{type:'allocation',line:id==='s'?'Oil':'Supply',job:'',wholesale:false}}));
+ const {Combined:c,Distribution:a,Wholesale:b}=oilChannels(d);
+ assert.deepEqual([a.net,a.gross,b.net,b.gross,c.net,c.gross,c.result],[700,220,900,-90,1600,130,30]);
+ assert.equal(a.spend+b.spend,0);
+ d.costs.delete('w');
+ const r=oilChannels(d);
+ assert.deepEqual([r.Combined.gross,r.Distribution.gross,r.Wholesale.gross],[null,220,null]);
+});

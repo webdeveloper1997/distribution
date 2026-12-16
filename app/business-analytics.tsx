@@ -1,32 +1,53 @@
 'use client';
 import {useEffect,useState,type ReactNode} from 'react';
-import {BarChart3,RefreshCw} from 'lucide-react';
-import {money,today,daysBetween,type Entry,type Retailer} from '@/lib/ledger';
+import {BarChart3,RefreshCw,CalendarDays,ChevronDown,UserRound} from 'lucide-react';
+import {addDays,today,daysBetween,type Entry,type Retailer} from '@/lib/ledger';
 import {hasAdminPermissions} from '@/lib/account-access';
 import {businessReport,personalReport} from '@/lib/business-report';
 import {loadBusinessReport,loadZicProducts} from '@/lib/business-reader';
 import {useAccount} from './auth-gate';
-import {divide,type Source} from '@/lib/management';
+import {oilChannels,divide,type Source} from '@/lib/management';
 import {Management,DivisionSummary,CreditImpact} from './management';
 import {Bars,Lines,rs,litres} from './report-ui';
 import './business-analytics.css';
 
 type Report=ReturnType<typeof businessReport>;
-function Results({r,view}:{r:Report;view:string}){
+type Channels=ReturnType<typeof oilChannels>;
+type Channel=keyof Channels;
+const choices:Channel[]=['Combined','Distribution','Wholesale'];
+function Comparison({reports,select}:{reports:Channels;select:(c:Channel)=>void}){
+ const rows=choices.slice(1);
+ return <article className="channel-chart"><h3>Oil sales by channel</h3>
+ {rows.map(name=>{
+  const {net,gross}=reports[name];
+  const max=Math.max(1,...rows.map(n=>Math.abs(reports[n].net)));
+  return <button key={name} onClick={()=>select(name)}><span>{name} <b>{rs(net)}</b></span>
+   <i><i style={{width:Math.abs(net)*100/max+'%',background:net<0?'#bc463d':undefined}}/></i>
+   <span>Gross profit <b data-loss={gross!==null&&gross<0}>{rs(gross)}{gross!==null&&net>0?' · '+(gross*100/net).toFixed(1)+'%':''}</b></span>
+  </button>;
+ })}
+ <p>Net sales after returns. Select a channel for its invoices and costs.</p></article>;
+}
+function Results({r,view,channel='Combined',children}:{r:Report;view:string;channel?:Channel;children?:ReactNode}){
+ const split=channel!=='Combined';
  const t=r.total,team=[...r.team],products=[...r.products].sort((a,b)=>b[1].ml-a[1].ml);
  return <>
  {r.pending>0&&<p>{r.pending} pending records excluded.</p>}
  {view==='Results'&&<>
- <div className="biz-hero"><small>Operating result · before supplier incentives</small><strong>{rs(r.result)}</strong>
- <span>{r.gross!==null&&r.net>0?(100*r.gross/r.net).toFixed(2)+'% gross margin · ':''}{t.count} approved {t.count===1?'invoice':'invoices'}</span></div>
+ <div className="biz-hero"><small>{split?channel+' · gross profit':'Operating profit · before incentives'}</small><strong>{rs(split?r.gross:r.result)}</strong>
+ <span>{r.gross!==null&&r.net>0?(100*r.gross/r.net).toFixed(2)+'% gross margin · ':''}{t.count} approved {t.count===1?'invoice':'invoices'}</span>
+ <div className="biz-kpis"><span>Net sales<b>{rs(r.net)}</b></span><span>{split?'Net volume':'Gross profit'}<b>{split?litres(t.ml):rs(r.gross)}</b></span></div></div>
+ {children}
  <article><h3>Profit &amp; loss</h3>
  {r.issues.length>0&&<p role="alert">Missing or mismatched costs for {r.issues.join(', ')}. Profit is withheld until reconciled.</p>}
- <Lines rows={[[ 'Sales after invoice discounts',t.sold],['Less returns',-t.returned],['Net sales',r.net],['FIFO cost of sales',r.issues.length?null:-r.cost],['Returned cost restored',r.issues.length?null:r.restored],['Gross result',r.gross],['Approved expenses',-r.spend],['Operating result',r.result]]}/>
+ <Lines rows={[[ 'Sales after invoice discounts',t.sold],['Less returns',-t.returned],['Net sales',r.net],['FIFO cost of sales',r.issues.length?null:-r.cost],['Returned cost restored',r.issues.length?null:r.restored],['Gross profit',r.gross]]}/>
+ {!split&&<Lines rows={[[ 'Approved expenses',-r.spend],['Operating profit',r.result]]}/>}
+ {split&&<p>Shared expenses and supplier incentives appear in Combined only.</p>}
  <p>Recorded by transaction date. Excludes unclassified ledger adjustments, financing principal and estimated credit notes.</p>
  <details><summary>Invoices and returns ({r.invoices.length})</summary>{r.invoices.map(e=><div className="biz-line" key={e.id}><span>{e.date} · {e.number||e.type}</span><b>{rs(e.type==='sale-return'?-e.amount:e.amount)}</b></div>)}</details>
  <details><summary>Adjustments to review ({r.adjustments.length})</summary>{r.adjustments.map(e=><div className="biz-line" key={e.id}><span>{e.date} · {e.note}</span><b>{rs(e.amount)}</b></div>)}</details>
  </article>
- <Bars title="Expenses by category" rows={[...r.categories].sort((a,b)=>b[1]-a[1])}/></>}
+ {!split&&<Bars title="Expenses by category" rows={[...r.categories].sort((a,b)=>b[1]-a[1])}/>}</>}
  {view==='Team'&&<>
  <div className="biz-hero"><small>Approved recoveries</small><strong>{rs(t.received)}</strong><span>Excludes offsets and handovers</span></div>
  <Bars title="Sales before returns" rows={team.filter(([,m])=>m.sold).map(([n,m])=>[n,m.sold])}/>
@@ -49,6 +70,7 @@ export default function BusinessAnalytics({credit,entries=[],status,directory}:{
  return <Dashboard key={scope} credit={credit} history={entries} directory={directory} status={status}/>;
 }
 function Dashboard({credit,history,directory,status}:{credit?:ReactNode;history:Entry[];directory:Map<string,Retailer>;status?:string}){
+ const [channel,setChannel]=useState<Channel>('Combined'),[editing,edit]=useState(false);
  const [division,setDivision]=useState('Oil');
  const now=today(),start=now.slice(0,8)+'01';
  const [view,setView]=useState('Results'),[from,setFrom]=useState(start),[to,setTo]=useState(now);
@@ -61,22 +83,32 @@ function Dashboard({credit,history,directory,status}:{credit?:ReactNode;history:
  },[period]);
  const d=report?{...report,history,directory}:undefined;
  const valid=from&&to&&from<=to&&to<=now&&daysBetween(from,to)<93;
+ const channels=d&&division==='Oil'&&view==='Results'?oilChannels(d):null;
+ const label=(date:string)=>new Date(date+'T00:00:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'2-digit',timeZone:'UTC'});
  return <section className="biz" aria-label="Business analytics">
- <div className="biz-tabs">{['Results','Team','Litres','Targets','Stock','Customers','Cash','Supply',...(credit?['Credit']:[])].map(v=><button key={v} aria-pressed={v===view} onClick={()=>setView(v)}>{v}</button>)}</div>
+ <div className="biz-toolbar">
+ <label className="biz-picker"><BarChart3 size={19}/><select aria-label="Analytics report" value={view} onChange={e=>setView(e.target.value)}>
+ {['Results','Team','Litres','Targets','Stock','Customers','Cash','Supply',...(credit?['Credit']:[])].map(v=><option key={v}>{v}</option>)}</select><ChevronDown size={16}/></label>
+ {view!=='Credit'&&<button className="biz-range" aria-expanded={editing} onClick={()=>edit(!editing)}><CalendarDays size={16}/>{label(period.from)} – {label(period.to)}</button>}
+ </div>
  {view==='Credit'?credit:<>
- {['Results','Team','Litres','Customers'].includes(view)&&<div className="biz-tabs">{['Oil','Supply','Company'].map(s=><button key={s} aria-pressed={division===s} onClick={()=>setDivision(s)}>{s}</button>)}</div>}
- {view==='Targets'||view==='Cash'?<p>Uses the saved scheme dates or today’s balances. Refresh to update.</p>:null}
- <form onSubmit={e=>{e.preventDefault();if(valid)setPeriod({from,to});}}>
+ {['Results','Team','Litres','Customers'].includes(view)&&<div className="biz-tabs" role="group" aria-label="Business">{['Oil','Supply','Company'].map(s=><button key={s} aria-pressed={division===s} onClick={()=>setDivision(s)}>{s}</button>)}</div>}
+ {division==='Oil'&&view==='Results'&&<div className="biz-channels" role="group" aria-label="Oil channel">{choices.map(c=><button key={c} aria-pressed={channel===c} onClick={()=>setChannel(c)}>{c}</button>)}</div>}
+ {view==='Targets'||view==='Cash'?<p>Uses the saved scheme dates or today’s balances. Open the date range to refresh.</p>:null}
+ {editing&&<article className="biz-dates"><div className="biz-tabs">{[['Today',now],['Last 7 days',addDays(now,-6)],['This month',start]].map(([name,date])=><button key={name} onClick={()=>{setFrom(date);setTo(now);setPeriod({from:date,to:now});edit(false);}}>{name}</button>)}</div>
+ <form onSubmit={e=>{e.preventDefault();if(valid){setPeriod({from,to});edit(false);}}}>
  <label>From<input required type="date" max={now} value={from} onChange={e=>setFrom(e.target.value)}/></label>
  <label>Through<input required type="date" max={now} value={to} onChange={e=>setTo(e.target.value)}/></label>
  <button disabled={!valid} className="primary"><RefreshCw size={15}/> {from===period.from&&to===period.to?'Refresh':'Apply'}</button></form>
  {!valid&&<p>Choose up to 93 days ending today or earlier.</p>}
- <div className="biz-caption"><BarChart3 size={16}/> {period.from} – {period.to} · PKR</div>
+ </article>}
  {period.from<'2026-12-01'&&<p>Before 1 December 2026, history may be incomplete.</p>}
  {error?<p role="alert">Report unavailable. {error} Use Refresh to retry.</p>:d?<>{status!=='All changes synced'&&<p role="alert">Ledger sync incomplete. Balances and historical activity may be partial. {status}</p>}
  {['Results','Team','Litres'].includes(view)?<>
  {view==='Results'&&division==='Company'&&<DivisionSummary d={d}/>}
- <Results r={divide(d,division).report} view={view}/>{view==='Results'&&<CreditImpact d={d} division={division}/>}</>:<Management key={view+period.from+period.to} view={view} d={d} division={division} update={plans=>setReport({...d,plans})}/>}</>:<p role="status">Checking approved transactions…</p>}
+ <Results r={channels?channels[channel]:divide(d,division).report} view={view} channel={channels?channel:'Combined'}>
+ {channels&&channel==='Combined'&&<Comparison reports={channels} select={setChannel}/>}</Results>
+ {view==='Results'&&(!channels||channel==='Combined')&&<CreditImpact d={d} division={division}/>}</>:<Management key={view+period.from+period.to} view={view} d={d} division={division} update={plans=>setReport({...d,plans})}/>}</>:<p role="status">Checking approved transactions…</p>}
  </>}</section>;
 }
 
@@ -90,7 +122,7 @@ function Personal({entries,uid,zic,status,children}:{entries:Entry[];uid:string;
  },[zic]);
  if(zic&&!allowed)return <p role="status">{failed?'Reconnect and reopen Analytics to verify ZIC products.':'Checking ZIC products…'}</p>;
  const r=personalReport(entries,uid,month,allowed);
- return <section className="biz"><label>Performance month<input type="month" required value={month} max={today().slice(0,7)} onChange={e=>{if(e.target.value)setMonth(e.target.value);}}/></label>
+ return <section className="biz"><label className="biz-month"><UserRound size={18}/>{zic?'ZIC performance':'My performance'}<input aria-label="Performance month" type="month" required value={month} max={today().slice(0,7)} onChange={e=>{if(e.target.value)setMonth(e.target.value);}}/></label>
  <div className="biz-hero"><small>My approved {zic?'ZIC ':''}sales · before returns</small><strong>{rs(r.sales)}</strong><span>{litres([...r.volumes.values()].reduce((a,b)=>a+b,0))} sold</span></div>
  <article><h3>My approved recoveries</h3><strong>{rs(r.received)}</strong><p>Receipts recorded by you across your retailer accounts. Receipts have no brand allocation.</p><p>{status}</p></article>
  {r.unverified>0&&<p>Some item details are unavailable. Product totals may be incomplete.</p>}

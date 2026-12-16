@@ -31,7 +31,7 @@ function Table({heads,rows}:{heads:string[];rows:ReactNode[][]}){
   const observer=new ResizeObserver(check);observer.observe(el);
   return()=>observer.disconnect();
  },[rows]);
- return rows.length?<>{overflow&&<p>Scroll sideways for more columns →</p>}<div ref={ref} className="biz-table" tabIndex={0}><table><thead><tr>{heads.map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{rows.map((r,i)=><tr key={i}>{r.map((v,j)=><td key={j}>{v}</td>)}</tr>)}</tbody></table></div></>:<p>No matching records.</p>;
+ return rows.length?<>{overflow&&<p>Scroll sideways for more columns →</p>}<div ref={ref} className="biz-table" tabIndex={0}><table><thead><tr>{heads.map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{rows.map((r,i)=><tr key={i}>{r.map((v,j)=><td key={j} data-label={heads[j]}>{v}</td>)}</tr>)}</tbody></table></div></>:<p>No matching records.</p>;
 }
 const newId=(type:Plan['type'])=>(type==='scheme'||type==='claim'?'admin-':'op-')+type+'-'+crypto.randomUUID();
 const options=(list:string[]):PickList=>list.map(s=>[s,s]);

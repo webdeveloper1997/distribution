@@ -58,3 +58,7 @@ Customer balance and overdue analytics use the complete retailer history through
 Approved DSR reports are shared with admins, the accountant and both sales roles. The admin publishes a saved report copy for the approved version. All roles use the same PDF/image export screen on that date. Confirmed DSR cash receipts update handed-over cash and reduce awaiting receipt without changing the approved sales and expense snapshot. The shared report grants no access to bank balances, private customer invoices, family financing or assets. Existing matched approvals can be published again by opening their date as admin.
 
 For an approved date, DSR opens directly to the shared PDF/image report with its date selector. The preapproval totals, stock summary, expense form and transaction panels are hidden. Admins can explicitly reopen the review workflow.
+
+### Oil channel reporting
+
+Analytics → Results → Oil opens Combined. Distribution covers retailers and Wholesale covers customer accounts. The transaction's wholesale override takes priority, then the original invoice override on a linked return. Change this in Supply → Allocate posted transactions. Channel figures show approved net sales, net litres and gross profit using FIFO costs and restored return costs. Shared expenses and the supplier credit impact stay at the combined Oil and Company levels. Supply allocations remain separate. The report picker and date button switch views and periods without changing role permissions.
