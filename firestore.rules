@@ -712,19 +712,9 @@ service cloud.firestore {
    allow create: if request.resource.data.kind in ['deposit','withdrawal'] && accountActivityOwner() && directCashFields(request.resource.data,request.auth.uid,request.time)
     && cashMarked(request.resource.data.account,'direct',id);
    allow create: if request.resource.data.kind == 'expense' && accountActivityOwner()
-    && request.resource.data.keys().hasOnly(['kind','account','amount','direction','expenseId','expenseVersion','date','note','createdBy','createdAt'])
-    && id == 'expense-'+request.resource.data.expenseId+'-'+string(request.resource.data.expenseVersion)+'-'+request.resource.data.account
-    && cashId(request.resource.data.account) && request.resource.data.note is string && request.resource.data.note.size() <= 1203
-    && request.resource.data.createdBy == request.auth.uid && request.resource.data.createdAt == request.time && validExpenseMovement(request.resource.data);
-
-
-
+    && expenseMovementRecord(request.resource.data,id,request.auth.uid,request.time) && validExpenseMovement(request.resource.data);
    allow create: if request.resource.data.kind == 'vendor-payment' && accountActivityOwner()
-    && request.resource.data.keys().hasOnly(['kind','from','amount','date','note','createdBy','createdAt'])
-    && request.resource.data.createdBy == request.auth.uid && request.resource.data.createdAt == request.time
-    && getAfter(pathVendorEntries(id)).data.payment == 'cash'
-    && getAfter(pathVendorEntries(id)).data.account == request.resource.data.from
-    && getAfter(pathVendorEntries(id)).data.amount == request.resource.data.amount
+    && vendorMovementRecord(request.resource.data,getAfter(pathVendorEntries(id)).data,request.auth.uid,request.time)
     && cashMarked(request.resource.data.from,'vendor',id);
 
    allow read: if administrator();
@@ -732,6 +722,15 @@ service cloud.firestore {
     && openingTransferFields(request.resource.data,request.auth.uid,request.time)
     && (request.resource.data.kind == 'transfer' ? cashMarked(request.resource.data.from,'transfer',id) && cashMarked(request.resource.data.to,'transfer',id)
      : cashMarked(request.resource.data.account,'opening',id));
+  }
+  function expenseMovementRecord(d,id,uid,time) {
+   return d.keys().hasOnly(['kind','account','amount','direction','expenseId','expenseVersion','date','note','createdBy','createdAt'])
+    && id == 'expense-'+d.expenseId+'-'+string(d.expenseVersion)+'-'+d.account
+    && cashId(d.account) && d.note is string && d.note.size() <= 1203 && d.createdBy == uid && d.createdAt == time;
+  }
+  function vendorMovementRecord(d,v,uid,time) {
+   return d.keys().hasOnly(['kind','from','amount','date','note','createdBy','createdAt'])
+    && d.createdBy == uid && d.createdAt == time && v.payment == 'cash' && v.account == d.from && v.amount == d.amount;
   }
   function openingTransferFields(d,uid,time) {
    return d.createdBy == uid && d.createdAt == time
@@ -1414,10 +1413,11 @@ service cloud.firestore {
       && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['openingBalancePaisa','openingDate','openingEntryId','balancePaisa','lastEntryId','version','updatedBy','updatedAt'])
       && vendorOpeningValid(id,resource.data.balancePaisa)) ||
      (vendorMetadataFields(resource.data,request.resource.data)) || (
-      request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balancePaisa','lastEntryId','version','updatedBy','updatedAt'])
-      && getAfter(pathVendorEntries(request.resource.data.lastEntryId)).data.vendorId == id
-      && getAfter(pathVendorEntries(request.resource.data.lastEntryId)).data.balanceAfter == request.resource.data.balancePaisa
-      && getAfter(pathVendorEntries(request.resource.data.lastEntryId)).data.createdAt == request.time));
+      vendorBalanceRecord(resource.data,request.resource.data,getAfter(pathVendorEntries(request.resource.data.lastEntryId)).data,id,request.time)));
+  }
+  function vendorBalanceRecord(before,d,entry,id,time) {
+   return d.diff(before).affectedKeys().hasOnly(['balancePaisa','lastEntryId','version','updatedBy','updatedAt'])
+    && entry.vendorId == id && entry.balanceAfter == d.balancePaisa && entry.createdAt == time;
   }
   function vendorOpeningEntryFields(d,id,uid,time) {
    return d.kind == 'opening' && d.keys().hasOnly(['vendorId','kind','number','amount','items','date','note','payment','account','balanceAfter','createdBy','createdAt'])
@@ -2058,19 +2058,9 @@ service cloud.firestore {
    allow create: if (request.resource.data.kind in ['deposit','withdrawal'] && accountActivityOwner() && directCashFields(request.resource.data,request.auth.uid,request.time)
     && cashMarked(request.resource.data.account,'direct',id)) && testRunActive();
    allow create: if (request.resource.data.kind == 'expense' && accountActivityOwner()
-    && request.resource.data.keys().hasOnly(['kind','account','amount','direction','expenseId','expenseVersion','date','note','createdBy','createdAt'])
-    && id == 'expense-'+request.resource.data.expenseId+'-'+string(request.resource.data.expenseVersion)+'-'+request.resource.data.account
-    && cashId(request.resource.data.account) && request.resource.data.note is string && request.resource.data.note.size() <= 1203
-    && request.resource.data.createdBy == request.auth.uid && request.resource.data.createdAt == request.time && validExpenseMovement(request.resource.data)) && testRunActive();
-
-
-
+    && expenseMovementRecord(request.resource.data,id,request.auth.uid,request.time) && validExpenseMovement(request.resource.data)) && testRunActive();
    allow create: if (request.resource.data.kind == 'vendor-payment' && accountActivityOwner()
-    && request.resource.data.keys().hasOnly(['kind','from','amount','date','note','createdBy','createdAt'])
-    && request.resource.data.createdBy == request.auth.uid && request.resource.data.createdAt == request.time
-    && getAfter(pathVendorEntries(id)).data.payment == 'cash'
-    && getAfter(pathVendorEntries(id)).data.account == request.resource.data.from
-    && getAfter(pathVendorEntries(id)).data.amount == request.resource.data.amount
+    && vendorMovementRecord(request.resource.data,getAfter(pathVendorEntries(id)).data,request.auth.uid,request.time)
     && cashMarked(request.resource.data.from,'vendor',id)) && testRunActive();
 
    allow read: if (administrator()) && testRunActive();
@@ -2427,10 +2417,7 @@ service cloud.firestore {
       && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['openingBalancePaisa','openingDate','openingEntryId','balancePaisa','lastEntryId','version','updatedBy','updatedAt'])
       && vendorOpeningValid(id,resource.data.balancePaisa)) ||
      (vendorMetadataFields(resource.data,request.resource.data)) || (
-      request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balancePaisa','lastEntryId','version','updatedBy','updatedAt'])
-      && getAfter(pathVendorEntries(request.resource.data.lastEntryId)).data.vendorId == id
-      && getAfter(pathVendorEntries(request.resource.data.lastEntryId)).data.balanceAfter == request.resource.data.balancePaisa
-      && getAfter(pathVendorEntries(request.resource.data.lastEntryId)).data.createdAt == request.time))) && testRunActive();
+      vendorBalanceRecord(resource.data,request.resource.data,getAfter(pathVendorEntries(request.resource.data.lastEntryId)).data,id,request.time)))) && testRunActive();
   }
   match /vendorEntries/{id} {
    function validVendorAdvance(d) {
