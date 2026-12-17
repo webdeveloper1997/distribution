@@ -9,6 +9,7 @@ export function scopeTestDatabase(database:Firestore,location:TestLocation){
  if(previous&&(previous.uid!==location.uid||previous.run!==location.run))throw Error('Reload before switching test data.');
  scopes.set(database,location);
 }
+export function isScopedTestDatabase(database:Firestore){return scopes.has(database);}
 function scoped(args:unknown[]){
  const location=scopes.get(args[0] as Firestore);
  if(!location)return args;

@@ -347,3 +347,23 @@ test('P&L choices survive accountant approval and archive decisions commit atomi
  await setRetailerDeleted(c.db,uid,retailer,true,{loss:false});
  assert.equal(JSON.parse((await read(c,path)).body).amount,0);
 });
+
+test('a new Hassan split handover appears and can be accepted in the Tajammul view',async()=>{
+ const {writeStaffTransfer}=await import('../lib/staff-transfer-writes');
+ const {staffTransferQueries}=await import('../lib/staff-transfer-queries');
+ const c=await fixture(),id='test-new-split';
+ const actor=(role:'salesman'|'accountant'|'zic-salesperson')=>({uid:c.uid,email:'testing@example.test',name:'Test Salesperson',active:true as const,role});
+ await changeTestRole(c.db,c,'zic-salesperson');
+ const sent=await writeStaffTransfer(c.db,actor('zic-salesperson'),id,null,'save',{recipientId:'test-tajammul',recipientName:'Tajammul',recipientKind:'staff',amount:50000,walletAmount:25000,date:today(),note:''});
+ await changeTestRole(c.db,c,'accountant');
+ await assert.rejects(writeStaffTransfer(c.db,actor('accountant'),id,sent,'receive'));
+ await changeTestRole(c.db,c,'salesman');
+ const pages=await Promise.all(staffTransferQueries(c.db,c.uid,false,30,'test-tajammul').map(getDocsFromServer));
+ assert.ok(pages.some(p=>p.docs.some(d=>d.id===id)));
+ const accepted=await writeStaffTransfer(c.db,actor('salesman'),id,sent,'receive');
+ assert.equal(accepted.receivedBy,'test-tajammul');
+ assert.equal((await read(c,'staffCashAccounts/test-tajammul')).balance,25000);
+ assert.equal((await read(c,'staffCashAccounts/'+c.uid)).balance,50000);
+ await updateDoc(businessDoc(c.db,'staffCashTransfers',id),{walletRequestedAccount:'muhammad-easypaisa',walletRequestedAt:serverTimestamp()});
+ assert.equal((await read(c,'staffCashTransfers/'+id)).walletRequestedAccount,'muhammad-easypaisa');
+});

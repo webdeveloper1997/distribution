@@ -112,3 +112,5 @@ Cash handovers display as cards across staff handovers, DSR cash receipts and wa
 Cash handovers, DSR cash receipt requests and wallet deposits share one list sorted by business date and recording time.
 
 The Test view picker displays the real role equivalents by name. These are previews of an isolated test account. Use the preloaded incoming Hassan handover to practise accepting a transfer as Tajammul.
+
+In the test workspace, the Tajammul and Imran previews can receive handovers addressed to their seeded counterparts. The special recipient mapping is confined to the isolated test run.

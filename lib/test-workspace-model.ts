@@ -18,6 +18,9 @@ export const TEST_ACCOUNT_VIEWS={
  salesman:{name:'Tajammul',roleLabel:'Salesperson'},
  'zic-salesperson':{name:'Hassan',roleLabel:'ZIC representative'}
 } satisfies Record<AccountRole,{name:string;roleLabel:string}>;
+export function testHandoverRecipient(role:string){
+ return role==='salesman'?'test-tajammul':role==='accountant'?'test-imran':'';
+}
 export function testProfile(uid:string,role:AccountRole){return {uid,name:role==='admin'?'Test Admin':role==='accountant'?'Test Accountant':'Test Salesperson',email:'testing@example.test',active:true,role};}
 export function testFixtures(uid:string){
  const profile=testProfile(uid,'admin'),date=today(),stamp=new Date().toISOString();

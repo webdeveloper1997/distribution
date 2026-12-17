@@ -12,14 +12,18 @@ import type {Expense,StaffCash} from '@/lib/expenses';
 import {useStaffDirectory} from '@/lib/use-staff-directory';
 import CashHandoverCard from './cash-handover-card';
 import {handoverDate,handoverTime} from '@/lib/handover-order';
+import {testHandoverRecipient} from '@/lib/test-workspace-model';
 import {useAccount} from './auth-gate';
 
 const destinations=CASH_ACCOUNTS.filter(a=>a.id==='muhammad-easypaisa'||a.id.startsWith('albaraka'));
 type Portion={id:string;amount:number;source:'handover'|'recovery'};
 export default function MyWallet({entries}:{entries:Entry[]}){
- const {profile,scope}=useAccount();
+ const {profile,scope,testing}=useAccount();
+ const sampleRecipient=testing?testHandoverRecipient(profile.role):'';
  const uid=profile.uid;
  const [cash,setCash]=useState<StaffCash>();
+ const [sampleCash,setSampleCash]=useState<StaffCash>();
+ const [sampleHandovers,setSampleHandovers]=useState<StaffTransfer[]>([]);
  const [expenses,setExpenses]=useState<Expense[]>();
  const [handovers,setHandovers]=useState<StaffTransfer[]>();
  const [deposits,setDeposits]=useState<Set<string>>();
@@ -27,7 +31,7 @@ export default function MyWallet({entries}:{entries:Entry[]}){
  const [open,setOpen]=useState(false),[selection,choose]=useState(''),[account,setAccount]=useState('muhammad-easypaisa'),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const locked=useRef(false);
  useEffect(()=>{
-  setCash(undefined);setExpenses(undefined);setHandovers(undefined);setDeposits(undefined);setAccountantRows(undefined);setError('');
+  setSampleCash(undefined);setSampleHandovers([]);setCash(undefined);setExpenses(undefined);setHandovers(undefined);setDeposits(undefined);setAccountantRows(undefined);setError('');
   const fail=()=>setError('Wallet could not sync. Reopen to retry.');
   const stop=[
    onSnapshot(doc(db,'staffCashAccounts',uid),{includeMetadataChanges:true},s=>{
@@ -39,6 +43,14 @@ export default function MyWallet({entries}:{entries:Entry[]}){
    onSnapshot(query(collection(db,'staffCashTransfers'),where('recipientId','==',uid)),s=>setHandovers(s.docs.map(d=>({...d.data(),id:d.id} as StaffTransfer))),fail),
    onSnapshot(query(collection(db,'walletRecoveryDeposits'),where('owner','==',uid)),s=>setDeposits(new Set(s.docs.filter(d=>!d.data().rejectedAt).map(d=>d.id))),fail)
   ];
+  if(sampleRecipient){
+   stop.push(onSnapshot(doc(db,'staffCashAccounts',sampleRecipient),{includeMetadataChanges:true},s=>{
+    if(!s.metadata.fromCache)setSampleCash({id:sampleRecipient,balance:0,pending:0,...s.data()} as StaffCash);
+   },fail));
+   stop.push(onSnapshot(query(collection(db,'staffCashTransfers'),where('recipientId','==',sampleRecipient)),s=>{
+    setSampleHandovers(s.docs.map(d=>({...d.data(),id:d.id} as StaffTransfer)));
+   },fail));
+  }
   if(profile.role==='accountant'){
    stop.push(onSnapshot(query(collection(db,'approvalRequests'),where('uid','==',uid)),s=>setAccountantRows(s.docs.flatMap(d=>{
     const row=d.data();
@@ -46,7 +58,7 @@ export default function MyWallet({entries}:{entries:Entry[]}){
    })),fail));
   }
   return ()=>stop.forEach(unsubscribe=>unsubscribe());
- },[scope,uid,profile.role]);
+ },[scope,uid,profile.role,sampleRecipient]);
  const sources=new Map<string,Portion>();
  for(const row of accountantRows??[])sources.set(row.id,row);
  for(const e of entries){
@@ -55,11 +67,11 @@ export default function MyWallet({entries}:{entries:Entry[]}){
    else sources.set(e.id,{id:e.id,amount:e.amount,source:'recovery'});
   }
  }
- const available=[...[...sources.values()].filter(r=>!deposits?.has(r.id)),...handovers?.flatMap(r=>r.status==='received'&&r.walletAmount&&!r.walletDeposit&&!r.walletRequestedAccount?[{id:r.id,amount:r.walletAmount,source:'handover' as const}]:[])??[]];
+ const available=[...[...sources.values()].filter(r=>!deposits?.has(r.id)),...[...handovers??[],...sampleHandovers].flatMap(r=>r.status==='received'&&r.walletAmount&&!r.walletDeposit&&!r.walletRequestedAccount?[{id:r.id,amount:r.walletAmount,source:'handover' as const}]:[])??[]];
  const total=available.reduce((sum,r)=>sum+r.amount,0);
  const legacyCash=entries.filter(e=>e.createdBy===uid&&isLegacyStaffCash(e)).reduce((n,e)=>n+e.amount,0);
- const cashHeld=staffCashSummary(cash,expenses??[],uid,legacyCash).remaining;
- const cashReady=!!cash&&!!expenses;
+ const cashHeld=staffCashSummary(cash,expenses??[],uid,legacyCash).remaining+(sampleCash?.balance??0);
+ const cashReady=!!cash&&!!expenses&&(!sampleRecipient||!!sampleCash);
  const ready=!!handovers&&!!deposits&&(profile.role!=='accountant'||!!accountantRows);
  const key=(r:Portion)=>r.source+'-'+r.id;
  const picked=selection?available.find(r=>key(r)===selection):available[0];

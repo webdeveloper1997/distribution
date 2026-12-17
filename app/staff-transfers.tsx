@@ -15,18 +15,19 @@ import {CASH_ACCOUNTS} from '@/lib/cash-accounts';
 import {useWalletDepositCards} from './my-wallet';
 import CashHandoverCard from './cash-handover-card';
 import {useDSRCashCards} from './dsr-cash-inbox';
+import {testHandoverRecipient} from '@/lib/test-workspace-model';
 import {useAccount} from './auth-gate';
 import {handoverTime as time,newestHandoverFirst} from '@/lib/handover-order';
 import {useTagDialog} from './tag-chooser';
 const failure=(e:unknown)=>e instanceof Error?e.message:'Could not update this handover.';
 function useTransfers(){
- const {scope,profile}=useAccount(),manage=hasAdminPermissions(profile.role);
+ const {scope,profile,testing}=useAccount(),sampleRecipient=testing?testHandoverRecipient(profile.role):'',manage=hasAdminPermissions(profile.role);
  const [rows,setRows]=useState<StaffTransfer[]>([]),[count,setCount]=useState(30),[ready,setReady]=useState(false),[loaded,setLoaded]=useState(false),[error,setError]=useState(''),[attempt,setAttempt]=useState(0);
  useEffect(()=>{let active=true,stop=()=>{};setRows([]);setReady(false);setLoaded(false);setError('');
   void(async()=>{
    const key='staff-transfers-v2:'+profile.role,cached=await readArchiveCache<StaffTransfer[]>(scope,key).catch(()=>undefined);
    if(!active)return;if(cached){setRows(cached);setLoaded(true);}
-   const pages=new Map<number,StaffTransfer[]>(),synced=new Set<number>(),queries=staffTransferQueries(db,profile.uid,manage,count);
+   const pages=new Map<number,StaffTransfer[]>(),synced=new Set<number>(),queries=staffTransferQueries(db,profile.uid,manage,count,sampleRecipient);
    const stops=queries.map((q,index)=>onSnapshot(q,{includeMetadataChanges:true},snapshot=>{
     if(!active)return;
     if(snapshot.metadata.fromCache||snapshot.metadata.hasPendingWrites){synced.delete(index);setReady(false);return;}
@@ -38,11 +39,11 @@ function useTransfers(){
    },reason=>{if(active){synced.delete(index);setReady(false);setError(failure(reason));}}));
    stop=()=>stops.forEach(unsubscribe=>unsubscribe());
   })();return()=>{active=false;stop();};
- },[scope,profile.uid,profile.role,manage,count,attempt]);
+ },[scope,profile.uid,profile.role,manage,count,attempt,sampleRecipient]);
  return {rows,ready,loaded,error,more:rows.length===count,loadMore:()=>setCount(n=>n+30),retry:()=>setAttempt(n=>n+1)};
 }
 export default function StaffTransfers(){
- const {profile,scope}=useAccount(),data=useTransfers(),staff=useStaffDirectory(scope);
+ const {profile,scope,testing}=useAccount(),sampleRecipient=testing?testHandoverRecipient(profile.role):'',data=useTransfers(),staff=useStaffDirectory(scope);
  const [wallet,setWallet]=useState<{balance:number;pending:number;handoverReserved:number}|null>(null),[walletReady,setWalletReady]=useState(false),[pendingExpenses,setPendingExpenses]=useState<number|null>(null),[expensesReady,setExpensesReady]=useState(false);
  const [deposit,setDeposit]=useState<StaffTransfer|null>(null);
  const [editing,setEditing]=useState<StaffTransfer|'new'|null>(null),[receiving,setReceiving]=useState<StaffTransfer|null>(null),[cancelling,setCancelling]=useState<StaffTransfer|null>(null),[history,setHistory]=useState<StaffTransfer|null>(null),[notice,setNotice]=useState('');
@@ -56,7 +57,7 @@ export default function StaffTransfers(){
  function done(message:string){setEditing(null);setReceiving(null);setCancelling(null);setDeposit(null);setNotice(message);}
  const dsr=useDSRCashCards(hasAdminPermissions(profile.role)),walletDeposits=useWalletDepositCards();
  const transferCards=data.rows.map(row=>{
-  const canEdit=row.status!=='cancelled'&&!(row.status==='received'&&row.walletAmount)&&(profile.role==='admin'||row.status==='pending'&&row.senderId===profile.uid),canReceive=row.status==='pending'&&row.recipientId===profile.uid&&profile.role===(row.recipientKind==='staff'?'salesman':'accountant');
+  const canEdit=row.status!=='cancelled'&&!(row.status==='received'&&row.walletAmount)&&(profile.role==='admin'||row.status==='pending'&&row.senderId===profile.uid),canReceive=row.status==='pending'&&(row.recipientId===profile.uid||row.recipientId===sampleRecipient)&&profile.role===(row.recipientKind==='staff'?'salesman':'accountant');
   return {id:'staff-'+row.id,date:row.date,time:row.createdAt,card:<CashHandoverCard handoverId={row.id} name={row.senderName+' → '+row.recipientName}
    context={row.date+' · '+(row.recipientKind==='cash'?'Cash in hand':row.walletAmount?'Cash and wallet':'Staff cash')}
    amount={row.amount} tone={row.status}

@@ -39,6 +39,13 @@ function withRunGuard(condition){
  if(prefix)return prefix[1]+' && '+condition.slice(prefix[0].length+4);
  return `testChecked(${condition})`;
 }
+// Only inside the isolated run can a role preview act as its seeded handover recipient.
+scopedBody=scopedBody
+ .replace("data.recipientId == request.auth.uid);","testTransferRecipient(data.recipientId));")
+ .replace("return transferChangeFields(before,next,request.auth.uid,currentProfile().role,currentRecorderName(),request.time)",
+  "let sample=testRecipientChange(before,next);\n   return transferChangeFields(before,next,sample?before.recipientId:request.auth.uid,currentProfile().role,sample?before.recipientName:currentRecorderName(),request.time)")
+ .replace("member(false) && resource.data.recipientId == request.auth.uid","member(false) && testTransferRecipient(resource.data.recipientId)")
+ .replace("allow read: if member(false) && (administrator() || request.auth.uid == uid);","allow read: if member(false) && (administrator() || testTransferRecipient(uid));");
 const scoped=scopedBody.replaceAll('/databases/$(database)/documents/','/databases/$(database)/documents/testWorkspaces/$(owner)/runs/$(run)/').replace(/allow ([\w,\s]+): if ([\s\S]*?);/g,(_whole,actions,condition)=>`allow ${actions}: if ${withRunGuard(condition)};`);
 const generated=`${marker}
   function testOwner(owner) {
@@ -57,6 +64,13 @@ const generated=`${marker}
    match /runs/{run} {
     function testRunActive() {
      return testOwner(owner) && get(/databases/$(database)/documents/testWorkspaces/$(owner)).data.run == run;
+    }
+    function testTransferRecipient(uid) {
+     return uid == request.auth.uid || (uid == 'test-tajammul' && currentProfile().role == 'salesman')
+      || (uid == 'test-imran' && currentProfile().role == 'accountant');
+    }
+    function testRecipientChange(before,next) {
+     return next.status == 'received' && before.recipientId != request.auth.uid && testTransferRecipient(before.recipientId);
     }
     function testChecked(allowed) { return allowed && testRunActive(); }
     function testMember() { return member(false) && testRunActive(); }

@@ -1,7 +1,8 @@
+import {testHandoverRecipient} from './test-workspace-model';
 import {walletDepositReference,type WalletDepositProof} from './wallet-recovery';
 import {recordDirectCash} from './cash-account-writes';
 import {postTransaction} from './post-transaction';
-import {doc,runTransaction,serverTimestamp,increment,type Firestore} from './firestore';
+import {doc,isScopedTestDatabase,runTransaction,serverTimestamp,increment,type Firestore} from './firestore';
 import {recorderName} from './document-numbers';
 import type {AccountProfile} from './account-access';
 import {cashTransferRecipient,validateTransferInput,transferWalletDelta,transferCashValue,transferCashLegs,type StaffTransfer,type TransferInput} from './staff-transfers';
@@ -26,8 +27,10 @@ export async function writeStaffTransfer(db:Firestore,profile:AccountProfile,id:
    if(before.status==='cancelled')throw Error('This handover was cancelled.');
    if(action==='receive'){
     const delegated=admin&&!!outer&&before.recipientKind==='cash';
-    if(before.status!=='pending'||!delegated&&before.recipientId!==profile.uid)throw Error('Only the selected recipient can confirm receipt.');
-    after={...before,recipientName:delegated?before.recipientName:actorName,status:'received',receivedBy:before.recipientId,receivedName:delegated?before.recipientName:actorName,receivedAmount:before.amount,receivedAt:stamp};
+    const sampleRecipient=isScopedTestDatabase(db)&&before.recipientId===testHandoverRecipient(actor.role);
+    if(before.status!=='pending'||!delegated&&!sampleRecipient&&before.recipientId!==profile.uid)throw Error('Only the selected recipient can confirm receipt.');
+    const recipientName=delegated||sampleRecipient?before.recipientName:actorName;
+    after={...before,recipientName,status:'received',receivedBy:before.recipientId,receivedName:recipientName,receivedAmount:before.amount,receivedAt:stamp};
    }else{
     if(!admin&&(before.senderId!==profile.uid||before.status!=='pending'))throw Error('Only admin can change a received handover.');
     if(before.status==='received'&&before.walletAmount)throw Error('Received split handovers are locked.');

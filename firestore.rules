@@ -1766,6 +1766,13 @@ service cloud.firestore {
     function testRunActive() {
      return testOwner(owner) && get(/databases/$(database)/documents/testWorkspaces/$(owner)).data.run == run;
     }
+    function testTransferRecipient(uid) {
+     return uid == request.auth.uid || (uid == 'test-tajammul' && currentProfile().role == 'salesman')
+      || (uid == 'test-imran' && currentProfile().role == 'accountant');
+    }
+    function testRecipientChange(before,next) {
+     return next.status == 'received' && before.recipientId != request.auth.uid && testTransferRecipient(before.recipientId);
+    }
     function testChecked(allowed) { return allowed && testRunActive(); }
     function testMember() { return member(false) && testRunActive(); }
     function testAdministrator() { return administrator() && testRunActive(); }
@@ -1913,7 +1920,7 @@ service cloud.firestore {
     && cashMarked(data.account,'expense',data.expenseId);
   }
   function transferReader(data) {
-   return member(false) && (administrator() || data.senderId == request.auth.uid || data.recipientId == request.auth.uid);
+   return member(false) && (administrator() || data.senderId == request.auth.uid || testTransferRecipient(data.recipientId));
   }
   function transferTarget(data) {
    let target=get(pathUsers(data.recipientId)).data;
@@ -1922,7 +1929,8 @@ service cloud.firestore {
     && data.recipientName == get(pathStaffDirectory(data.recipientId)).data.name;
   }
   function transferChange(before,next) {
-   return transferChangeFields(before,next,request.auth.uid,currentProfile().role,currentRecorderName(),request.time)
+   let sample=testRecipientChange(before,next);
+   return transferChangeFields(before,next,sample?before.recipientId:request.auth.uid,currentProfile().role,sample?before.recipientName:currentRecorderName(),request.time)
     && (!(before.status == 'pending' && next.status == 'pending') || transferTarget(next));
   }
   function transferLegMarked(before,next,id,leg) {
@@ -1957,7 +1965,7 @@ service cloud.firestore {
     && transferTarget(request.resource.data) && transferMarked({},request.resource.data,id));
    allow update: if testMember() && transferUpdateFields(request.resource.data,request.auth.uid,currentRecorderName(),request.time) && transferChange(resource.data,request.resource.data)
     && transferMarked(resource.data,request.resource.data,id);
-   allow update: if testMember() && resource.data.recipientId == request.auth.uid
+   allow update: if testMember() && testTransferRecipient(resource.data.recipientId)
     && resource.data.status == 'received' && resource.data.get('walletAmount',0) > 0
     && !('walletDeposit' in resource.data) && resource.data.get('walletRequestedAccount',null) == null
     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['walletRequestedAccount','walletRequestedAt'])
@@ -2007,7 +2015,7 @@ service cloud.firestore {
    return administrator() && !exists(path)    && handoverDeltaFields(handover,previous,request.resource.data,id,staff,request.auth.uid,request.time);
   }
   match /staffCashAccounts/{uid} {
-   allow read: if testChecked(member(false) && (administrator() || request.auth.uid == uid));
+   allow read: if testChecked(member(false) && (administrator() || testTransferRecipient(uid)));
    allow create,update: if testChecked(member(false) && request.resource.data.keys().hasOnly(['handoverReserved','balance','pending','operationKind','operationId','updatedBy','updatedAt'])
     && cashNumericFields(request.resource.data,request.auth.uid,request.time)
     && request.resource.data.get('handoverReserved',0) is int && request.resource.data.get('handoverReserved',0) >= 0 && request.resource.data.get('handoverReserved',0) <= 9007199254740991
