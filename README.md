@@ -88,3 +88,5 @@ Archived retailers retain their ledgers separately. Their transactions leave rec
 The admin menu collects new retailers, retailer contact and notes changes, and accountant customer and vendor edits. Staff can create zero-opening retailers and post sales immediately. The existing financial approval process runs independently. Admin edits are direct. Staff can submit one pending request per account at a time.
 
 The account document carries a temporary `contactReview` field. The app displays pending details in red and reads approved data for financial reports. New shops use the same ID through review. An admin transaction checks the submitted version and applies only validated contact fields, or dismisses an edit. Existing note entries retain their original review path. New note requests create no DSR entry.
+
+Staff sales analytics includes monthly Combined, Distribution and Wholesale views. Hassan sees ZIC, and Tajammul sees Oil with recoveries by staff member. The admin app publishes summaries from the synchronized ledger. Each staff view reads one document per selected month.

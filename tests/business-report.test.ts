@@ -249,3 +249,24 @@ test('archive excludes merged history and only the explicit write-off counts unt
  delete d.directory.get('root')!.deletedAt;
  assert.equal(buildSummary(d).Company.result,200);
 });
+
+import {fieldReports,fieldAudience} from '../lib/field-sales';
+test('Oil and ZIC sales summaries split approved channels and keep management data private',()=>{
+ const directory=new Map([['c',{id:'c'}],['w',{id:'w',accountType:'customer'}],['a',{id:'a',deletedAt:true}]]) as unknown as Map<string,import('../lib/ledger').Retailer>;
+ const entries:Entry[]=[...source.entries,{...sale,id:'w',retailerId:'w'},{...sale,id:'a1',retailerId:'a'},{...sale,id:'supply'}];
+ const reports=fieldReports(entries,directory,[{id:'op-allocation-esupply',version:1,plan:{type:'allocation',line:'Supply',job:'Order'}}],source.catalog,new Map([['h','Hassan']]));
+ const oil=reports.get('oil-2026-12')!,zic=reports.get('zic-2026-12')!;
+ assert.equal(oil.Combined.total.sales,1800);
+ assert.equal(oil.Combined.total.returns,200);
+ assert.equal(oil.Distribution.people.find(p=>p.name==='Hassan')?.receipts,300);
+ assert.equal(oil.Wholesale.total.sales,900);
+ assert.equal(zic.Combined.total.receipts,0);
+ assert.equal(zic.Combined.total.ml,2100);
+ assert.equal(zic.Distribution.total.returns,200);
+ assert.equal(zic.Wholesale.total.sales,540);
+ assert.equal(zic.Combined.products.length,1);
+ assert.doesNotMatch(JSON.stringify(zic),/Other|profit|cost|margin|retailerId|customerBalance|createdBy/i);
+ assert.equal(fieldAudience('salesman','Tariq'),undefined);
+ assert.equal(fieldAudience('salesman','Tajammul'),'oil');
+ assert.equal(fieldAudience('zic-salesperson','Hassan'),'zic');
+});

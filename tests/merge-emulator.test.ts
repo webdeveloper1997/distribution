@@ -159,3 +159,20 @@ test('contact approvals keep financial access and reviews independent',async()=>
   assert.equal((await getDocFromServer(ref)).data()?.phone,'123');
  }
 });
+
+test('sales summaries allow only the intended staff audience and admin publication',async()=>{
+ const admin=await client('admin'),sales=await client('salesman'),rep=await client('zic-salesperson');
+ for(const brand of ['oil','zic']){
+  const id=brand+'-2040-10',ref=doc(admin.db,'fieldSales',id);
+  cleanup.add('/fieldSales/'+id);
+  await setDoc(ref,{body:'{}',at:serverTimestamp()});
+  for(const actor of [rep,sales]){
+   const target=doc(actor.db,'fieldSales',id);
+   if((actor===rep)===(brand==='zic'))assert.ok((await getDocFromServer(target)).exists());
+   else await assert.rejects(getDocFromServer(target));
+   await assert.rejects(setDoc(target,{body:'{}',at:serverTimestamp()}));
+   await assert.rejects(getDocFromServer(doc(actor.db,'analyticsSummaries','private')));
+   await assert.rejects(getDocFromServer(doc(actor.db,'saleCosts','private')));
+  }
+ }
+});

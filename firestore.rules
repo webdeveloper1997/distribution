@@ -1671,6 +1671,13 @@ service cloud.firestore {
    allow read: if administrator();
    allow create,update: if accountActivityOwner() && analyticsFields(request.resource.data,resource == null ? 1 : resource.data.version+1,request.auth.uid,request.time,false);
   }
+  match /fieldSales/{id} {
+   allow get: if accountActivityOwner() || (member(false) && (
+    (currentProfile().role == 'zic-salesperson' && id.matches('^zic-[0-9]{4}-[0-9]{2}$'))
+    || (dsrCloserProfile(currentProfile()) && id.matches('^oil-[0-9]{4}-[0-9]{2}$'))));
+   allow create,update: if accountActivityOwner() && request.resource.data.keys().hasOnly(['body','at'])
+    && request.resource.data.at == request.time && request.resource.data.body is string;
+  }
   match /analyticsSummaries/{id} {
    allow read: if administrator();
    allow create,update: if accountActivityOwner() && analyticsFields(request.resource.data,resource == null ? 1 : resource.data.version+1,request.auth.uid,request.time,true);
@@ -2548,6 +2555,13 @@ service cloud.firestore {
   match /analyticsPlans/{id} {
    allow read: if (administrator()) && testRunActive();
    allow create,update: if (accountActivityOwner() && analyticsFields(request.resource.data,resource == null ? 1 : resource.data.version+1,request.auth.uid,request.time,false)) && testRunActive();
+  }
+  match /fieldSales/{id} {
+   allow get: if (accountActivityOwner() || (member(false) && (
+    (currentProfile().role == 'zic-salesperson' && id.matches('^zic-[0-9]{4}-[0-9]{2}$'))
+    || (dsrCloserProfile(currentProfile()) && id.matches('^oil-[0-9]{4}-[0-9]{2}$'))))) && testRunActive();
+   allow create,update: if (accountActivityOwner() && request.resource.data.keys().hasOnly(['body','at'])
+    && request.resource.data.at == request.time && request.resource.data.body is string) && testRunActive();
   }
   match /analyticsSummaries/{id} {
    allow read: if (administrator()) && testRunActive();

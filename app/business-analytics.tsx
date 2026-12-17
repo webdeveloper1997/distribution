@@ -8,6 +8,8 @@ import {bookedAdjustment} from '@/lib/pnl';
 import {businessReport,personalReport} from '@/lib/business-report';
 import {reportGroup} from '@/lib/report-session';
 import {openBusinessReport,loadZicProducts} from '@/lib/business-reader';
+import {FieldSales} from './field-sales';
+import {fieldAudience} from '@/lib/field-sales';
 import {useAccount} from './auth-gate';
 import {loadSummary} from '@/lib/summary-store';
 import type {Summary} from '@/lib/analytics-summary';
@@ -172,6 +174,8 @@ function Dashboard({credit,history,directory,status}:{credit?:ReactNode;history:
 }
 
 function Personal({entries,uid,zic,status,children}:{entries:Entry[];uid:string;zic:boolean;status?:string;children:ReactNode}){
+ const {profile}=useAccount(),audience=fieldAudience(profile.role,profile.name);
+ const [team,showTeam]=useState(false);
  const [month,setMonth]=useState(today().slice(0,7)),[allowed,setAllowed]=useState<Set<string>>(),[failed,setFailed]=useState(false);
  useEffect(()=>{
   if(!zic)return;
@@ -179,12 +183,13 @@ function Personal({entries,uid,zic,status,children}:{entries:Entry[];uid:string;
   loadZicProducts().then(ids=>{if(active)setAllowed(ids);}).catch(()=>{if(active)setFailed(true);});
   return()=>{active=false;};
  },[zic]);
- if(zic&&!allowed)return <p role="status">{failed?'Reconnect and reopen Analytics to verify ZIC products.':'Checking ZIC products…'}</p>;
  const r=personalReport(entries,uid,month,allowed);
- return <section className="biz"><label className="biz-month"><UserRound size={18}/>{zic?'ZIC performance':'My performance'}<input aria-label="Performance month" type="month" required value={month} max={today().slice(0,7)} onChange={e=>{if(e.target.value)setMonth(e.target.value);}}/></label>
+ return <section className="biz"><label className="biz-month"><UserRound size={18}/>{zic?'ZIC performance':team?'Oil performance':'My performance'}<input aria-label="Performance month" type="month" required value={month} max={today().slice(0,7)} onChange={e=>{if(e.target.value)setMonth(e.target.value);}}/></label>
+ {audience&&<div className="biz-tabs" role="group" aria-label="Sales coverage"><button aria-pressed={!team} onClick={()=>showTeam(false)}>My performance</button><button aria-pressed={team} onClick={()=>showTeam(true)}>{zic?'All ZIC sales':'All Oil sales'}</button></div>}
+ {team&&audience?<FieldSales key={audience+month} audience={audience} month={month}/>:zic&&!allowed?<p role="status">{failed?'Reconnect and reopen Analytics to verify ZIC products.':'Checking ZIC products…'}</p>:<>
  <div className="biz-hero"><small>My approved {zic?'ZIC ':''}sales · before returns</small><strong>{rs(r.sales)}</strong><span>{litres([...r.volumes.values()].reduce((a,b)=>a+b,0))} sold</span></div>
  <article><h3>My approved recoveries</h3><strong>{rs(r.received)}</strong><p>Receipts recorded by you across your retailer accounts. Receipts have no brand allocation.</p><p>{status}</p></article>
  {r.unverified>0&&<p>Some item details are unavailable. Product totals may be incomplete.</p>}
  <Bars title="Litres sold by product" rows={[...r.volumes].sort((a,b)=>b[1]-a[1])} format={litres}/>
- {!zic&&children}</section>;
+ </>}{!zic&&children}</section>;
 }

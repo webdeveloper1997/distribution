@@ -2,6 +2,7 @@
 import {AdjustmentImpact} from './adjustment-impact';
 import {pnlStart} from '@/lib/pnl';
 import {enqueue} from '@/lib/approval-writes';
+import {PublishSales} from './field-sales';
 import BusinessAnalytics from './business-analytics';
 import {splitAmounts,splitRecoveryId,emptyRecoverySplit} from '@/lib/recovery-split';
 import {createSplitRecovery} from '@/lib/recovery-split-writes';
@@ -213,6 +214,7 @@ function HomeScreen(){
  return <Preview.Provider value={preview}><PartyDirectory accounts={rootRetailers}><ProvisionalInventory incoming={preview.stock} entries={entries} ready={loaded&&status!=='Updating ledger…'}><div className="app-shell">
   <header className="topbar"><div className="topbar-leading">{<button className="icon-button" aria-label={hasAdminPermissions(profile.role)?'Open admin menu':'Open menu'} aria-haspopup="dialog" aria-expanded={!!screen.adminMenuOpen} aria-controls="admin-navigation-drawer" onClick={()=>navigate({adminMenuOpen:true})}><Menu size={23}/></button>}<div className="brand" aria-label="Chaudhary Traders"><span className="brandmark">CT</span><div className="brand-name">Chaudhary<span className="brand-sub">Traders</span></div></div></div><div className="header-actions"><AccountMenu/></div></header>
   <main>
+   {profile.role==='admin'&&<PublishSales key={'sales-'+scope} ready={loaded&&status==='All changes synced'} entries={posted} directory={rawDirectory}/>}
    {profile.role==='admin'&&<DSRCloseNotice key={scope} scope={scope} onReview={date=>navigate({...homeScreen,tab:'dsr',dsrDate:date})}/>}
 
    {!adminSection&&tab==='retailers'&&<div className="summary"><div className="balance-card"><div className="card-label"><span>Active outstanding{activePending?' · Pending verification':''}</span><Wallet size={18}/></div><div className={activePending?'hero-number pending-balance':'hero-number verified-balance'}><small>Rs</small> {money(total)}</div><div className="card-footer"><span>{activeRetailers.length} active retailers</span></div></div><div className="mini-stats"><div><span className="stat-icon green"><ArrowDownLeft size={18}/></span><div><span>Recovered today</span><strong className={entries.some(e=>e.status==='pending'&&e.type==='recovery'&&e.date===day)?'pending-balance':'verified-balance'}>Rs {money(recovered)}</strong></div></div><div><span className="stat-icon amber"><CalendarDays size={18}/></span><div><span>Over 90 days</span><strong>Rs {money(older)}</strong></div></div></div></div>}
