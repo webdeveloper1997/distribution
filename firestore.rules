@@ -114,7 +114,7 @@ service cloud.firestore {
   // Profiles are provisioned by a trusted operator, never by the web client.
   function cashId(id) { return id in ['cash','petty-cash','muhammad-easypaisa','albaraka-ct','albaraka-2']; }
   function receiptAccount(data) { return data.get('type','') in ['recovery','cash-sale'] && data.get('paymentAccount','') in ['cash','muhammad-easypaisa','albaraka-ct','albaraka-2']; }
-  function validPayment(data) { return !('paymentAccount' in data) || receiptAccount(data); }
+  function validPayment(data) { return 'walletReceipt' in data ? data.walletReceipt == true && data.type == 'recovery' && !('paymentAccount' in data) : !('paymentAccount' in data) || receiptAccount(data); }
   function cashBefore(id) { return exists(pathCashAccounts(id)) ? get(pathCashAccounts(id)).data : {}; }
   function operationMarked(state,kind,operation,split,time,actor) {
    return (state.operationKind == kind && state.operationId == operation
@@ -212,17 +212,12 @@ service cloud.firestore {
    return amount is int && amount >= 0 && amount <= data.amount && (amount == 0 || data.recipientKind == 'staff');
   }
   function transferBase(data,uid,name,time) {
-   return data.keys().hasAll(['senderId','senderName','recipientId','recipientName','recipientKind','amount','date','note','status','version','createdBy','createdAt','updatedBy','updatedAt','lastEventId','lastActorName','lastReason'])
-    && data.keys().hasOnly(['senderId','senderName','recipientId','recipientName','recipientKind','amount','date','note','status','version','createdBy','createdAt','updatedBy','updatedAt','lastEventId','lastActorName','lastReason','receivedBy','receivedName','receivedAt','receivedAmount','walletAmount'])
+   return data.keys().hasOnly(['senderId','senderName','recipientId','recipientName','recipientKind','amount','date','note','status','version','createdBy','createdAt','updatedBy','updatedAt','lastEventId','lastActorName','lastReason','receivedBy','receivedName','receivedAt','receivedAmount','walletAmount'])
     && transferSplit(data) && data.senderId is string && data.recipientId is string && data.senderId != data.recipientId
     && data.senderName is string && data.senderName.size() > 0 && data.senderName.size() <= 200
     && data.recipientName is string && data.recipientName.size() > 0 && data.recipientName.size() <= 200
     && data.recipientKind in ['staff','cash'] && data.status in ['pending','received','cancelled']
-    && data.amount is int && data.amount > 0 && data.amount <= 10000000000
-    && data.date is string && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && data.date >= '2026-11-28'
-    && data.note is string && data.note.size() <= 500 && data.lastReason is string && data.lastReason.size() <= 1000
-    && data.version is int && data.version > 0 && data.lastEventId is string && data.lastEventId.size() > 0 && data.lastEventId.size() <= 180
-    && data.updatedBy == uid && data.updatedAt == time && data.lastActorName == name
+    && transferUpdateFields(data,uid,name,time) && data.version > 0
     && (data.status == 'received'
      ? data.receivedBy == data.recipientId && data.receivedName is string && data.receivedAt is timestamp && data.receivedAmount is int && data.receivedAmount > 0
      : !data.keys().hasAny(['receivedBy','receivedName','receivedAt','receivedAmount']));
@@ -1183,7 +1178,7 @@ service cloud.firestore {
   }
   function ledgerEntryFields(data) {
    return validSaleDiscount(data) && data.keys().hasAll(['retailerId','type','amount','note','date','dueDate','createdAt','createdBy','createdRole','status'])
-    && data.keys().hasOnly(['submittedBy','cashCustody','discountPaisa','createdName','number','numberRangeId','numberSequence','numberDeviceId','retailerId','type','amount','note','date','dueDate','createdAt','createdBy','createdRole','status','paymentAccount','itemsJson','customerBalanceBefore','customerBalanceAfter','balanceBefore','balanceAfter','tradeOperationId'])
+    && data.keys().hasOnly(['walletReceipt','submittedBy','cashCustody','discountPaisa','createdName','number','numberRangeId','numberSequence','numberDeviceId','retailerId','type','amount','note','date','dueDate','createdAt','createdBy','createdRole','status','paymentAccount','itemsJson','customerBalanceBefore','customerBalanceAfter','balanceBefore','balanceAfter','tradeOperationId'])
     && data.type in ['sale','cash-sale','recovery'] && data.amount is int && data.amount > 0 && data.amount <= 10000000000
     && data.note == '' && validCreditDue(data) && data.createdAt is string
     && data.date is string && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
@@ -1193,7 +1188,7 @@ service cloud.firestore {
   }
   // Legacy correction validation is identical in live and isolated workspaces.
   function legacyCorrectionFields(before,after,uid) {
-   return after.diff(before).affectedKeys().hasOnly(['amount','date','dueDate','note','goodsDelivered','paymentAccount','itemsJson','balanceBefore','balanceAfter','tradeOperationId','updatedAt','updatedBy','revisions']) && validCreditDue(after) && after.updatedBy == uid
+   return !('walletReceipt' in before) && after.diff(before).affectedKeys().hasOnly(['amount','date','dueDate','note','goodsDelivered','paymentAccount','itemsJson','balanceBefore','balanceAfter','tradeOperationId','updatedAt','updatedBy','revisions']) && validCreditDue(after) && after.updatedBy == uid
     && after.amount is int && after.amount <= 10000000000
     && (before.type == 'adjustment' ? after.amount != 0 && after.amount >= -10000000000 && after.note.size() > 0 : after.amount > 0)
     && after.date is string && after.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
@@ -1213,7 +1208,7 @@ service cloud.firestore {
   }
   function legacyCreationFields(data,managed) {
    return data.keys().hasAll(['retailerId','type','amount','note','date','dueDate','createdAt','createdBy','createdRole','status'])
-    && data.keys().hasOnly(['pnl','cashCustody','discountPaisa','createdName','retailerId','type','amount','note','goodsDelivered','paymentAccount','date','dueDate','createdAt','createdBy','createdRole','status','previousNote','baseNotes','number','itemsJson','customerBalanceBefore','customerBalanceAfter','balanceBefore','balanceAfter','tradeOperationId'])
+    && data.keys().hasOnly(['walletReceipt','pnl','cashCustody','discountPaisa','createdName','retailerId','type','amount','note','goodsDelivered','paymentAccount','date','dueDate','createdAt','createdBy','createdRole','status','previousNote','baseNotes','number','itemsJson','customerBalanceBefore','customerBalanceAfter','balanceBefore','balanceAfter','tradeOperationId'])
     && data.status == (managed ? 'approved' : 'pending') && data.type in ['recovery','sale','cash-sale','adjustment','note-change']
     && (!('pnl' in data) || data.type == 'adjustment' && data.pnl is bool) && (data.type != 'adjustment' || managed) && data.amount is int && data.amount <= 10000000000 && data.note is string
     && data.date is string && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && validCreditDue(data) && data.createdAt is string
@@ -1703,6 +1698,27 @@ service cloud.firestore {
   match /analyticsSummaries/{id} {
    allow read: if administrator();
    allow create,update: if accountActivityOwner() && analyticsFields(request.resource.data,resource == null ? 1 : resource.data.version+1,request.auth.uid,request.time,true);
+  }
+  function walletRecoveryFields(data,e,uid,time) {
+   return e.get('walletReceipt',false) && e.type == 'recovery' && e.status == 'approved'
+    && e.get('submittedBy',e.createdBy) == uid && data.owner == uid && data.amount == e.amount
+    && data.account in ['muhammad-easypaisa','albaraka-ct','albaraka-2']
+    && data.keys().hasOnly(['owner','amount','account','requestedAt']) && data.requestedAt == time;
+  }
+  match /walletRecoveryDeposits/{id} {
+   function walletRecoveryConfirmation(data) {
+    let key='wallet-recovery-'+id;
+    let path=pathCashMovements(key);
+    let m=getAfter(path).data;
+    return !exists(path) && m.kind == 'deposit' && m.amount == resource.data.amount
+     && m.account == resource.data.account && m.createdAt == request.time
+     && cashMarked(m.account,'direct',key) && data.confirmedAt == request.time;
+   }
+   allow read: if accountActivityOwner() || member(false) && resource.data.owner == request.auth.uid;
+   allow create: if member(false) && walletRecoveryFields(request.resource.data,get(pathEntries(id)).data,request.auth.uid,request.time);
+   allow update: if accountActivityOwner() && !('confirmedAt' in resource.data)
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['confirmedAt'])
+    && walletRecoveryConfirmation(request.resource.data);
   }
   // BEGIN GENERATED TEST WORKSPACE RULES
   function testOwner(owner) {
@@ -2602,6 +2618,21 @@ service cloud.firestore {
   match /analyticsSummaries/{id} {
    allow read: if (administrator()) && testRunActive();
    allow create,update: if (accountActivityOwner() && analyticsFields(request.resource.data,resource == null ? 1 : resource.data.version+1,request.auth.uid,request.time,true)) && testRunActive();
+  }
+  match /walletRecoveryDeposits/{id} {
+   function walletRecoveryConfirmation(data) {
+    let key='wallet-recovery-'+id;
+    let path=pathCashMovements(key);
+    let m=getAfter(path).data;
+    return !exists(path) && m.kind == 'deposit' && m.amount == resource.data.amount
+     && m.account == resource.data.account && m.createdAt == request.time
+     && cashMarked(m.account,'direct',key) && data.confirmedAt == request.time;
+   }
+   allow read: if (accountActivityOwner() || member(false) && resource.data.owner == request.auth.uid) && testRunActive();
+   allow create: if (member(false) && walletRecoveryFields(request.resource.data,get(pathEntries(id)).data,request.auth.uid,request.time)) && testRunActive();
+   allow update: if (accountActivityOwner() && !('confirmedAt' in resource.data)
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['confirmedAt'])
+    && walletRecoveryConfirmation(request.resource.data)) && testRunActive();
   }
 
    }

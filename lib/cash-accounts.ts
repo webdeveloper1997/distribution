@@ -5,7 +5,7 @@ export type CashAccountId=typeof CASH_ACCOUNTS[number]['id'];
 export type PaymentAccountId=Exclude<CashAccountId,'petty-cash'>;
 export type CashAccount={id:CashAccountId;balance:number;pending:number;openingSet?:boolean};
 export type CashMovement={transferId?:string;eventId?:string;leg?:'before'|'after';direction?:'in'|'out';expenseId?:string;expenseVersion?:number;handoverId?:string;id:string;returnId?:string;kind:'staff-transfer'|'sale-return'|'transfer'|'opening'|'vendor-payment'|'expense'|'staff-handover'|'finance'|'deposit'|'withdrawal';financeId?:string;amount:number;from?:CashAccountId;to?:CashAccountId;account?:CashAccountId;date:string;note:string;createdBy:string;createdAt:unknown};
-export const cashAccountName=(id?:string)=>CASH_ACCOUNTS.find(account=>account.id===id)?.name??'Payment method not recorded';
+export const cashAccountName=(id?:string)=>id==='personal-wallet'?'My wallet':CASH_ACCOUNTS.find(account=>account.id===id)?.name??'Payment method not recorded';
 export function cashAccountId(value:unknown):value is CashAccountId{return CASH_ACCOUNTS.some(account=>account.id===value);}
 export function paymentAccountId(value:unknown):value is PaymentAccountId{return cashAccountId(value)&&value!=='petty-cash';}
 export function isReceipt(entry:Pick<Entry,'type'>){return entry.type==='recovery'||entry.type==='cash-sale';}

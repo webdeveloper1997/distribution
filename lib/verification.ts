@@ -5,7 +5,7 @@ export type ReviewStatus='pending'|'approved'|'cancelled';
 export type BusinessRole=import('./account-access').AccountRole;
 export function isPending(entry:Entry){return entry.status==='pending';}
 export function isActive(entry:Entry){return entry.status!=='cancelled';}
-export function canCorrect(entry:Entry,role:BusinessRole,uid:string){return role!=='accountant'&&!(entry.status==='pending'&&entry.createdRole==='accountant')&&!entry.offsetId&&!entry.returnLockId&&entry.status!=='cancelled'&&['recovery','sale','cash-sale','adjustment'].includes(entry.type)&&(hasAdminPermissions(role)||(entry.status==='pending'&&entry.createdBy===uid&&entry.type!=='adjustment'));}
+export function canCorrect(entry:Entry,role:BusinessRole,uid:string){return !entry.walletReceipt&&role!=='accountant'&&!(entry.status==='pending'&&entry.createdRole==='accountant')&&!entry.offsetId&&!entry.returnLockId&&entry.status!=='cancelled'&&['recovery','sale','cash-sale','adjustment'].includes(entry.type)&&(hasAdminPermissions(role)||(entry.status==='pending'&&entry.createdBy===uid&&entry.type!=='adjustment'));}
 export function submission(entry:Entry,role:BusinessRole,uid:string):Entry{
  if(!['admin','accountant','salesman','zic-salesperson'].includes(role))throw Error('A supported account role is required.');
  if(!['recovery','sale','cash-sale','adjustment','note-change'].includes(entry.type))throw Error('This entry type is no longer supported.');

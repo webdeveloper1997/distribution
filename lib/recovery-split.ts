@@ -16,7 +16,7 @@ export function splitRecoveryPair(entry:Entry,entries:Entry[]){
  return {cash,online};
 }
 export function validateSplitRecovery(cash:Entry,online:Entry){if(!splitRecoveryPair(cash,[cash,online])||cash.status!==online.status||cash.createdName!==online.createdName||![cash.amount,online.amount].every(n=>Number.isSafeInteger(n)&&n>0)||cash.amount+online.amount>10000000000)throw Error('Check both recovery payment amounts and their receiving accounts.');}
-export function recoveryPaymentLabel(primary:Entry,online?:Entry){return online?`Cash · Rs ${money(primary.amount)}\n${cashAccountName(online.paymentAccount)} · Rs ${money(online.amount)}`:cashAccountName(primary.paymentAccount);}
+export function recoveryPaymentLabel(primary:Entry,online?:Entry){return online?`Cash · Rs ${money(primary.amount)}\n${cashAccountName(online.paymentAccount)} · Rs ${money(online.amount)}`:cashAccountName(primary.walletReceipt?'personal-wallet':primary.paymentAccount);}
 
 // Presentation only: a cancelled cash portion must not remain in the online receipt balance.
 export function recoveryReceiptEntry(entry:Entry,entries:Entry[]){if(entry.type!=='recovery'||!entry.id.endsWith('-online'))return entry;const cash=entries.find(e=>splitRecoveryId(e.id)===entry.id);if(cash?.status!=='cancelled'||cash.type!=='recovery'||cash.paymentAccount!=='cash'||cash.retailerId!==entry.retailerId||cash.createdBy!==entry.createdBy||cash.createdAt!==entry.createdAt||cash.date!==entry.date||cash.customerBalanceBefore===undefined)return entry;return {...entry,customerBalanceBefore:cash.customerBalanceBefore,customerBalanceAfter:cash.customerBalanceBefore-entry.amount};}

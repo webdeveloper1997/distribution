@@ -146,3 +146,29 @@ test('admin cannot submit a handover on behalf of Hassan',async()=>{
  const c=await fixture();
  await assert.rejects(writeStaffTransfer(c.a.db,c.a.profile,c.id,null,'save',{...c.input,walletAmount:5000}),/Only Hassan/);
 });
+
+test('approved wallet recovery can be deposited once without creating a second recovery or adding physical cash',async()=>{
+ const {reviewEntry}=await import('../lib/review-entry');
+ const {confirmRecoveryDeposit}=await import('../lib/wallet-recovery');
+ const c=await fixture(),id=c.id+'-recovery',retailer=c.id+'-retailer';
+ await seed('retailers/'+retailer,{name:'Wallet recovery test',asOf:today(),opening:[50000,0,0,0],phone:'',location:'',area:'',source:'manual'});
+ await seed('cashAccounts/muhammad-easypaisa',{balance:1000,pending:0});
+ for(const p of ['entries/'+id,'walletRecoveryDeposits/'+id,'cashMovements/wallet-recovery-'+id])paths.add(p);
+ const entry={retailerId:retailer,amount:5000,type:'recovery' as const,walletReceipt:true as const,note:'',date:today(),dueDate:'',createdAt:new Date().toISOString(),createdBy:c.h.profile.uid,createdRole:'zic-salesperson' as const,status:'pending' as const};
+ const batch=writeBatch(c.h.db);
+ batch.set(doc(c.h.db,'entries',id),entry);
+ batch.update(doc(c.h.db,'retailers',retailer),{ledgerUpdatedAt:serverTimestamp()});
+ await batch.commit();
+ const request={owner:c.h.profile.uid,amount:5000,account:'muhammad-easypaisa',requestedAt:serverTimestamp()};
+ const ref=doc(c.h.db,'walletRecoveryDeposits',id);
+ await assert.rejects(setDoc(ref,request),denied);
+ await reviewEntry(c.a.db,c.a.profile.uid,{...entry,id},'approved');
+ await assert.rejects(setDoc(ref,{...request,amount:5001}),denied);
+ await setDoc(ref,request);
+ assert.equal((await read(c.a.db,'staffCashAccounts/'+c.h.profile.uid)).balance,100000);
+ assert.equal((await read(c.a.db,'cashAccounts/muhammad-easypaisa')).balance,1000);
+ await confirmRecoveryDeposit(c.a.db,c.a.profile.uid,id,today());
+ await assert.rejects(confirmRecoveryDeposit(c.a.db,c.a.profile.uid,id,today()));
+ assert.equal((await read(c.a.db,'cashAccounts/muhammad-easypaisa')).balance,6000);
+ assert.equal((await read(c.a.db,'entries/'+id)).amount,5000);
+});

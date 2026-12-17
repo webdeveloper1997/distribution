@@ -10,7 +10,7 @@ import {validateSplitRecovery} from './recovery-split';
 const key=z.string().min(1).max(400).regex(/^[^/]+$/),id=z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 const date=z.string().refine(validBusinessDate),amount=z.number().int().positive().max(1e10),note=z.string().max(1000),account=z.custom<CashAccountId>(cashAccountId);
 const items=z.array(z.object({productId:key,name:z.string().min(1).max(200),quantityPieces:amount,priceBasis:z.enum(['piece','carton']),pricePaisa:z.number().int(),unitPrice:z.string().optional(),piecesPerCarton:amount,volumeMl:amount.nullable(),brandName:z.string().optional(),stockLocation:z.enum(['office','warehouse']).optional()}).transform(makeTradeLine)).max(8);
-const entry=z.object({id,pnl:z.boolean().optional(),retailerId:key,date,type:z.enum(['sale','cash-sale','recovery','adjustment']),amount:z.number().int().min(-1e10).max(1e10),paymentAccount:z.custom<PaymentAccountId>(paymentAccountId).optional(),note,createdAt:z.string().datetime(),dueDate:z.literal(''),items:items.optional(),discountPaisa:z.number().int().nonnegative().optional()});
+const entry=z.object({id,walletReceipt:z.literal(true).optional(),pnl:z.boolean().optional(),retailerId:key,date,type:z.enum(['sale','cash-sale','recovery','adjustment']),amount:z.number().int().min(-1e10).max(1e10),paymentAccount:z.custom<PaymentAccountId>(paymentAccountId).optional(),note,createdAt:z.string().datetime(),dueDate:z.literal(''),items:items.optional(),discountPaisa:z.number().int().nonnegative().optional()});
 const schema=z.discriminatedUnion('kind',[
  z.object({kind:z.literal('ledger'),rows:z.array(entry).min(1).max(3)}),
  z.object({kind:z.literal('handover'),id,transferId:id,version:amount,amount,date,note,senderId:key}),
@@ -38,7 +38,7 @@ export function parseRequest(body:string):RequestBody{
   const [first,second,third]=data.rows;
   for(const row of data.rows){
    const sale=row.type==='sale'||row.type==='cash-sale';
-   if(row.pnl!==undefined&&row.type!=='adjustment'||!row.amount||row.type!=='adjustment'&&row.amount<0||sale!==!!row.items||sale&&saleTotal(row.items!,row.discountPaisa??0)!==row.amount||!!row.paymentAccount!==['cash-sale','recovery'].includes(row.type)||row.type==='adjustment'&&!row.note.trim())throw Error('Check invoice amounts and accounts.');
+   if(row.pnl!==undefined&&row.type!=='adjustment'||!row.amount||row.type!=='adjustment'&&row.amount<0||sale!==!!row.items||sale&&saleTotal(row.items!,row.discountPaisa??0)!==row.amount||(row.walletReceipt?(row.type!=='recovery'||!!row.paymentAccount):!!row.paymentAccount!==['cash-sale','recovery'].includes(row.type))||row.type==='adjustment'&&!row.note.trim())throw Error('Check invoice amounts and accounts.');
   }
   if(second){
    if(first.type==='recovery'&&!third)validateSplitRecovery(first,second);
