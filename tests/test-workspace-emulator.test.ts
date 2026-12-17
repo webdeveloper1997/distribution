@@ -242,3 +242,49 @@ test('approved DSR copies are shared with every role and only admins can publish
  await changeTestRole(c.db,c,'admin');
  await assert.rejects(publishDSR(c.db,c.uid,{...model,version:model.version+1}),/changed/);
 });
+
+test('analytics reads only relevant windows, preserves totals, and refreshes external changes',async()=>{
+ const {reportSession,reportGroup,readReportRows}=await import('../lib/report-session');
+ const {divide,profitBridge,incentive,oilChannels,insights}=await import('../lib/management');
+ const c=await fixture(),calls:string[]=[];
+ const put=(path:string,data:unknown)=>owner(c.prefix+'/'+path,'PATCH',data);
+ const terms={title:'Quarter',from:'2026-10-01',to:'2026-12-25',vendor:'v',basis:'Purchases' as const,target:1000,extra:500,carry:0,carryCredit:0,rates:[],bonusOnlyRated:false,confirmed:null,used:0,exclude:[],reference:''};
+ const purchase={kind:'purchase',vendorId:'v',amount:1000,items:[{productId:'z',quantityPieces:2,volumeMl:1000}]};
+ await Promise.all([
+  put('analyticsPlans/admin-scheme-q',{version:1,body:JSON.stringify({type:'scheme',terms})}),
+  put('vendorEntries/old',{...purchase,date:'2025-09-01'}),
+  put('vendorEntries/lot',{...purchase,date:'2026-10-01'}),
+  put('vendorEntries/end',{...purchase,date:'2026-12-25'}),
+  put('vendorEntries/payment',{kind:'payment',amount:123,date:'2026-12-02'}),
+  put('inventoryProducts/z',{brandId:'zic',name:'Oil',volumeMl:1000,kind:'fluid'}),
+  put('entries/invoice',{date:'2026-12-02',retailerId:'shop',type:'sale',status:'approved',amount:3000}),
+  put('saleCosts/invoice',{entryId:'invoice',revenuePaisa:3000,costPaisa:2000,allocations:[{id:'lot',productId:'z',pieces:1}]}),
+  put('expenses/test-cost',{date:'2026-12-02',status:'approved',categoryName:'Fuel',amount:300})
+ ]);
+ const open=()=>reportSession('2026-12-01','2026-12-02',async(name,...filters)=>{
+  calls.push(name);
+  return readReportRows(c.db,name,...filters);
+ });
+ const session=open(),load=(view:string)=>session.load(reportGroup(view),[],new Map());
+ const [r]=await Promise.all([load('Results'),load('Litres')]);
+ assert.equal(calls.filter(n=>n==='vendorEntries').length,1);
+ for(const n of ['staffDirectory','cashAccounts','financeAccounts','vendors'])assert.ok(!calls.includes(n));
+ assert.deepEqual(r.purchases.map(p=>p.id).sort(),['end','lot','payment']);
+ const all=await getDocsFromServer(businessCollection(c.db,'vendorEntries'));
+ const original={...r,purchases:all.docs.map(d=>({...d.data(),id:d.id} as typeof r.purchases[number]))};
+ assert.deepEqual(oilChannels(r),oilChannels(original));
+ assert.deepEqual(insights(r),insights(original));
+ assert.equal(divide(r,'Oil').report.result,700);
+ assert.deepEqual(profitBridge(r),profitBridge(original));
+ assert.equal(profitBridge(r).conditional,500);
+ assert.equal(incentive(r,terms).volume,4000);
+ await Promise.all([load('Team'),load('Cash'),load('Cash'),load('Supply')]);
+ for(const n of ['staffDirectory','cashAccounts','financeAccounts','vendors'])assert.equal(calls.filter(k=>k===n).length,1);
+ const expanded=await load('Targets'),earlier={...terms,from:'2025-09-01'};
+ assert.equal(incentive(expanded,earlier).volume,6000);
+ session.update([{id:'admin-scheme-q',version:2,plan:{type:'scheme',terms:earlier}}]);
+ assert.equal(session.current(r).plans[0].version,2);
+ assert.equal(incentive(await load('Results'),earlier).volume,6000);
+ await put('expenses/test-cost',{date:'2026-12-02',status:'approved',categoryName:'Fuel',amount:400});
+ assert.equal(divide(await open().load('Core',[],new Map()),'Oil').report.result,600);
+});

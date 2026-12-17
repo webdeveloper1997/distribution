@@ -161,3 +161,20 @@ test('oil channels reconcile after returns, explicit overrides and supply exclus
  const r=oilChannels(d);
  assert.deepEqual([r.Combined.gross,r.Distribution.gross,r.Wholesale.gross],[null,220,null]);
 });
+
+import {reportSession,vendorWindow} from '../lib/report-session';
+test('analytics retains the selected period and all purchase windows, ignoring sales-only schemes',()=>{
+ const plans=[scheme,{...scheme,from:'2025-01-01',basis:'Sales' as const}].map((terms,i)=>({id:String(i),version:1,plan:{type:'scheme' as const,terms}}));
+ assert.deepEqual(vendorWindow('2026-12-01','2026-12-31',plans),{from:'2026-10-01',to:'2026-12-31'});
+ assert.deepEqual(vendorWindow('2026-09-01','2026-09-02',plans),{from:'2026-09-01',to:'2026-12-25'});
+});
+test('failed cash reads never produce a zero balance report or poison the retry',async()=>{
+ let count=0;
+ const session=reportSession('2026-12-01','2026-12-31',async name=>{
+  if(name==='cashAccounts'&&++count===1)throw Error('offline');
+  return [];
+ });
+ await assert.rejects(session.load('Cash',[],new Map()),/offline/);
+ await session.load('Cash',[],new Map());
+ assert.equal(count,2);
+});

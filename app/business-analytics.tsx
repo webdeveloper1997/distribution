@@ -1,10 +1,11 @@
 'use client';
-import {useEffect,useState,type ReactNode} from 'react';
+import {useEffect,useMemo,useState,type ReactNode} from 'react';
 import {BarChart3,RefreshCw,CalendarDays,ChevronDown,UserRound} from 'lucide-react';
 import {addDays,today,daysBetween,type Entry,type Retailer} from '@/lib/ledger';
 import {hasAdminPermissions} from '@/lib/account-access';
 import {businessReport,personalReport} from '@/lib/business-report';
-import {loadBusinessReport,loadZicProducts} from '@/lib/business-reader';
+import {reportGroup} from '@/lib/report-session';
+import {openBusinessReport,loadZicProducts} from '@/lib/business-reader';
 import {useAccount} from './auth-gate';
 import {oilChannels,divide,type Source} from '@/lib/management';
 import {Management,DivisionSummary,CreditImpact} from './management';
@@ -81,21 +82,28 @@ function Results({r,view,channel='Combined',children}:{r:Report;view:string;chan
 export default function BusinessAnalytics({credit,entries=[],status,directory}:{directory:Map<string,Retailer>;credit?:ReactNode;entries?:Entry[];status?:string}){
  const {profile,scope}=useAccount();
  if(!hasAdminPermissions(profile.role))return <Personal key={scope+profile.role} entries={entries} status={status} uid={profile.uid} zic={profile.role==='zic-salesperson'}>{credit}</Personal>;
- return <Dashboard key={scope} credit={credit} history={entries} directory={directory} status={status}/>;
+ return <Dashboard key={scope+profile.role} credit={credit} history={entries} directory={directory} status={status}/>;
 }
 function Dashboard({credit,history,directory,status}:{credit?:ReactNode;history:Entry[];directory:Map<string,Retailer>;status?:string}){
  const [channel,setChannel]=useState<Channel>('Combined'),[editing,edit]=useState(false);
  const [division,setDivision]=useState('Oil');
  const now=today(),start=now.slice(0,8)+'01';
  const [view,setView]=useState('Results'),[from,setFrom]=useState(start),[to,setTo]=useState(now);
- const [period,setPeriod]=useState({from:start,to:now}),[report,setReport]=useState<Source>(),[error,setError]=useState('');
+ const [period,setPeriod]=useState({from:start,to:now});
+ const session=useMemo(()=>openBusinessReport(period.from,period.to),[period]);
+ const group=reportGroup(view);
+ const [result,setResult]=useState<{session:typeof session;group:string;report?:Source;error?:string}>();
  useEffect(()=>{
+  if(group==='Credit')return;
   let active=true;
-  setReport(undefined);setError('');
-  loadBusinessReport(period.from,period.to,history,directory).then(r=>{if(active)setReport(r);}).catch(e=>{if(active)setError(e.message);});
+  session.load(group,history,directory).then(report=>{
+   if(active)setResult({session,group,report});
+  }).catch(e=>{if(active)setResult({session,group,error:e.message});});
   return()=>{active=false;};
- },[period]);
- const d=report?{...report,history,directory}:undefined;
+ },[session,group]);
+ const current=result?.session===session&&result.group===group?result:undefined;
+ const error=current?.error;
+ const d=current?.report?session.current({...current.report,history,directory}):undefined;
  const valid=from&&to&&from<=to&&to<=now&&daysBetween(from,to)<93;
  const channels=d&&division==='Oil'&&view==='Results'?oilChannels(d):null;
  const label=(date:string)=>new Date(date+'T00:00:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'2-digit',timeZone:'UTC'});
@@ -122,7 +130,10 @@ function Dashboard({credit,history,directory,status}:{credit?:ReactNode;history:
  {view==='Results'&&division==='Company'&&<DivisionSummary d={d}/>}
  <Results r={channels?channels[channel]:divide(d,division).report} view={view} channel={channels?channel:'Combined'}>
  {channels&&channel==='Combined'&&<Comparison reports={channels} select={setChannel}/>}</Results>
- {view==='Results'&&(!channels||channel==='Combined')&&<CreditImpact d={d} division={division}/>}</>:<Management key={view+period.from+period.to} view={view} d={d} division={division} update={plans=>setReport({...d,plans})}/>}</>:<p role="status">Checking approved transactions…</p>}
+ {view==='Results'&&(!channels||channel==='Combined')&&<CreditImpact d={d} division={division}/>}</>:<Management key={view+period.from+period.to} view={view} d={d} division={division} update={plans=>{
+  session.update(plans);
+  setResult(prev=>prev?.session===session?{...prev}:prev);
+ }}/>}</>:<p role="status">Checking approved transactions…</p>}
  </>}</section>;
 }
 
