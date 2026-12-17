@@ -5,7 +5,7 @@ import {initializeApp,deleteApp,type FirebaseApp} from 'firebase/app';
 import {initializeAuth,inMemoryPersistence,connectAuthEmulator,signInWithEmailAndPassword} from 'firebase/auth';
 import {initializeFirestore,memoryLocalCache,connectFirestoreEmulator,doc,getDocFromServer,getDocsFromServer,collection,query,where,orderBy,documentId,updateDoc,deleteDoc,setDoc,writeBatch,serverTimestamp,type Firestore} from 'firebase/firestore';
 import {seedLocalAccounts,localProject,fields} from '../scripts/seed-local-auth.mjs';
-import {writeStaffTransfer} from '../lib/staff-transfer-writes';
+import {confirmWalletDeposit,writeStaffTransfer} from '../lib/staff-transfer-writes';
 import {today,addDays} from '../lib/ledger';
 import type {StaffTransfer,TransferInput} from '../lib/staff-transfers';
 import type {AccountProfile,AccountRole} from '../lib/account-access';
@@ -112,4 +112,37 @@ test('admin corrections cannot change the acknowledged recipient or spend unavai
  await assert.rejects(writeStaffTransfer(c.a.db,c.a.profile,prefix+'-forged',null,'save',c.input),/Only Hassan/);
  const other=(await accounts).find(a=>a.name==='Tariq')!;
  await assert.rejects(writeStaffTransfer(c.h.db,c.h.profile,prefix+'-wrong-target',null,'save',{...c.input,recipientId:other.uid,recipientName:'Tariq'}),/active Tajammul/);
+});
+
+test('split handover keeps wallet funds out of staff cash and credits the company once after admin confirmation',async()=>{
+ const c=await fixture();
+ const company='cashAccounts/muhammad-easypaisa';
+ await seed(company,{balance:1000,pending:0,openingSet:true});
+ paths.add('cashMovements/staff-wallet-'+c.id);
+ await writeStaffTransfer(c.h.db,c.h.profile,c.id,null,'save',{...c.input,walletAmount:5000});
+ const pending=await current(c);
+ assert.equal((await read(c.a.db,'staffCashAccounts/'+c.h.profile.uid)).handoverReserved,30000);
+ await assert.rejects(confirmWalletDeposit(c.a.db,c.a.profile.uid,pending,'muhammad-easypaisa',today()));
+ await writeStaffTransfer(c.t.db,c.t.profile,c.id,pending,'receive');
+ const received=await current(c);
+ assert.equal((await read(c.a.db,'staffCashAccounts/'+c.h.profile.uid)).balance,70000);
+ assert.equal((await read(c.a.db,'staffCashAccounts/'+c.t.profile.uid)).balance,35000);
+ assert.equal((await read(c.a.db,company)).balance,1000);
+ await assert.rejects(updateDoc(doc(c.t.db,'staffCashTransfers',c.id),{walletDeposit:'muhammad-easypaisa',walletDepositAt:serverTimestamp()}),denied);
+ await assert.rejects(updateDoc(doc(c.a.db,'staffCashTransfers',c.id),{walletDeposit:'muhammad-easypaisa',walletDepositAt:serverTimestamp()}),denied);
+ await confirmWalletDeposit(c.a.db,c.a.profile.uid,received,'muhammad-easypaisa',today());
+ assert.equal((await current(c)).walletDeposit,'muhammad-easypaisa');
+ assert.equal((await read(c.a.db,company)).balance,6000);
+ await assert.rejects(confirmWalletDeposit(c.a.db,c.a.profile.uid,received,'muhammad-easypaisa',today()));
+});
+
+test('admin records a split on behalf of Hassan while Tajammul retains receipt confirmation',async()=>{
+ const c=await fixture();
+ await writeStaffTransfer(c.a.db,c.a.profile,c.id,null,'save',{...c.input,walletAmount:5000},'',undefined,c.h.profile.uid);
+ const row=await current(c);
+ assert.equal(row.senderId,c.h.profile.uid);
+ assert.equal(row.createdBy,c.a.profile.uid);
+ await assert.rejects(writeStaffTransfer(c.a.db,c.a.profile,c.id,row,'receive'));
+ await writeStaffTransfer(c.t.db,c.t.profile,c.id,row,'receive');
+ assert.equal((await current(c)).receivedBy,c.t.profile.uid);
 });

@@ -92,3 +92,5 @@ The account document carries a temporary `contactReview` field. The app displays
 Staff sales analytics includes monthly Combined, Distribution and Wholesale views. Hassan sees ZIC, and Tajammul sees Oil with recoveries by staff member. The admin app publishes summaries from the synchronized ledger. Each staff view reads one document per selected month.
 
 Retailer contact requests can include existing areas. The approval checks the current area catalog before saving. The location field supports manual entry and shows GPS progress, success and permission guidance.
+
+Hassan can split a staff handover between cash and the recipient’s wallet. The recipient confirms the whole handover. Only the cash portion enters their physical cash balance. The accepted handover shows the wallet amount held until an admin confirms the company deposit. That confirmation credits the selected company account once and links the movement to the handover. Received split handovers are locked.

@@ -199,7 +199,7 @@ service cloud.firestore {
    return data.get('status','') == 'pending' && data.get('senderId','') == uid ? data.amount : 0;
   }
   function transferStaffValue(data,uid) {
-   return data.get('status','') != 'received' ? 0 : data.senderId == uid ? -data.amount : data.recipientKind == 'staff' && data.recipientId == uid ? data.amount : 0;
+   return data.get('status','') != 'received' ? 0 : data.senderId == uid ? -data.amount : data.recipientKind == 'staff' && data.recipientId == uid ? data.amount-data.get('walletAmount',0) : 0;
   }
   function transferCashValue(data) {
    return data.get('status','') == 'received' && data.get('recipientKind','') == 'cash' ? data.amount : 0;
@@ -207,10 +207,14 @@ service cloud.firestore {
   function transferReader(data) {
    return member(false) && (administrator() || data.senderId == request.auth.uid || data.recipientId == request.auth.uid);
   }
+  function transferSplit(data) {
+   let amount=data.get('walletAmount',0);
+   return amount is int && amount >= 0 && amount <= data.amount && (amount == 0 || data.recipientKind == 'staff');
+  }
   function transferBase(data,uid,name,time) {
    return data.keys().hasAll(['senderId','senderName','recipientId','recipientName','recipientKind','amount','date','note','status','version','createdBy','createdAt','updatedBy','updatedAt','lastEventId','lastActorName','lastReason'])
-    && data.keys().hasOnly(['senderId','senderName','recipientId','recipientName','recipientKind','amount','date','note','status','version','createdBy','createdAt','updatedBy','updatedAt','lastEventId','lastActorName','lastReason','receivedBy','receivedName','receivedAt','receivedAmount'])
-    && data.senderId is string && data.recipientId is string && data.senderId != data.recipientId
+    && data.keys().hasOnly(['senderId','senderName','recipientId','recipientName','recipientKind','amount','date','note','status','version','createdBy','createdAt','updatedBy','updatedAt','lastEventId','lastActorName','lastReason','receivedBy','receivedName','receivedAt','receivedAmount','walletAmount'])
+    && transferSplit(data) && data.senderId is string && data.recipientId is string && data.senderId != data.recipientId
     && data.senderName is string && data.senderName.size() > 0 && data.senderName.size() <= 200
     && data.recipientName is string && data.recipientName.size() > 0 && data.recipientName.size() <= 200
     && data.recipientKind in ['staff','cash'] && data.status in ['pending','received','cancelled']
@@ -237,20 +241,20 @@ service cloud.firestore {
     && data.updatedBy == uid && data.updatedAt == time && data.lastActorName == name;
   }
   function transferChangeFields(before,next,uid,role,name,time) {
-   let metadata=['version','updatedBy','updatedAt','lastEventId','lastActorName','lastReason'];
+   let changed=next.diff(before).affectedKeys().difference(['version','updatedBy','updatedAt','lastEventId','lastActorName','lastReason'].toSet());
    return next.version == before.version+1
     && ((before.status == 'pending' && next.status == 'pending'
       && (uid == before.senderId || role == 'admin')
-      && next.diff(before).affectedKeys().hasOnly(metadata.concat(['recipientId','recipientName','recipientKind','amount','date','note'])))
+      && changed.hasOnly(['recipientId','recipientName','recipientKind','amount','date','note','walletAmount']) && transferSplit(next))
      || (before.status == 'pending' && next.status == 'cancelled'
       && (uid == before.senderId || role == 'admin')
-      && next.diff(before).affectedKeys().hasOnly(metadata.concat(['status'])))
+      && changed.hasOnly(['status']))
      || (before.status == 'pending' && next.status == 'received'
       && (before.recipientKind == 'staff' ? (role == 'salesman' && uid == before.recipientId && next.recipientName == name) : ((role == 'admin' && next.recipientName == before.recipientName) || (role == 'accountant' && uid == before.recipientId && next.recipientName == name)))
       && next.receivedBy == before.recipientId && next.receivedAt == time && next.receivedAmount == before.amount && next.receivedName == next.recipientName
-      && next.diff(before).affectedKeys().hasOnly(metadata.concat(['status','recipientName','receivedBy','receivedName','receivedAt','receivedAmount'])))
-     || (before.status == 'received' && next.status == 'received' && role == 'admin' && next.lastReason.size() > 0
-      && next.diff(before).affectedKeys().hasOnly(metadata.concat(['amount','date','note']))));
+      && changed.hasOnly(['status','recipientName','receivedBy','receivedName','receivedAt','receivedAmount']))
+     || (before.status == 'received' && before.get('walletAmount',0) == 0 && next.status == 'received' && role == 'admin' && next.lastReason.size() > 0
+      && changed.hasOnly(['amount','date','note'])));
   }
   function transferChange(before,next) {
    return transferChangeFields(before,next,request.auth.uid,currentProfile().role,currentRecorderName(),request.time)
@@ -271,20 +275,37 @@ service cloud.firestore {
    return event.transferId == id && event.createdAt == request.time
     && staffMarked(next.senderId,'staff-transfer',id)
     && (next.recipientKind != 'staff' || next.status != 'received' || staffMarked(next.recipientId,'staff-transfer',id))
-    && (transferCashValue(before)+transferCashValue(next) == 0 || cashMarked('cash','staff-transfer',id))
-    && (!transferLegNeeded(before,next) || (transferLegMarked(before,next,id,'before') && transferLegMarked(before,next,id,'after')));
+    && (transferCashValue(before)+transferCashValue(next) == 0 || (
+     cashMarked('cash','staff-transfer',id)
+     && (!transferLegNeeded(before,next) || (transferLegMarked(before,next,id,'before') && transferLegMarked(before,next,id,'after')))));
   }
   match /staffCashTransfers/{id} {
+   function walletDeposit(id) {
+    let path=pathCashMovements('staff-wallet-'+id);
+    let movement=getAfter(path).data;
+    let account=request.resource.data.walletDeposit;
+    return !exists(path) && movement.kind == 'deposit' && movement.account == account
+     && movement.amount == resource.data.walletAmount && movement.createdAt == request.time
+     && cashMarked(account,'direct','staff-wallet-'+id);
+   }
    allow get: if member(false) && !exists(pathStaffCashTransfers(id));
    allow read: if transferReader(resource.data);
+   function transferSender(data) {
+    let sender=get(pathUsers(data.senderId)).data;
+    return sender.active == true && sender.role == 'zic-salesperson' && sender.name == data.senderName;
+   }
    allow create: if member(true) && transferBase(request.resource.data,request.auth.uid,currentRecorderName(),request.time)
-    && currentProfile().role == 'zic-salesperson'
-    && request.resource.data.senderId == request.auth.uid && request.resource.data.senderName == currentRecorderName()
+    && (currentProfile().role == 'zic-salesperson' && request.resource.data.senderId == request.auth.uid && request.resource.data.senderName == currentRecorderName()
+     || accountActivityOwner() && transferSender(request.resource.data))
     && request.resource.data.status == 'pending' && request.resource.data.version == 1
     && request.resource.data.createdBy == request.auth.uid && request.resource.data.createdAt == request.time
     && transferTarget(request.resource.data) && transferMarked({},request.resource.data,id);
    allow update: if member(false) && transferUpdateFields(request.resource.data,request.auth.uid,currentRecorderName(),request.time) && transferChange(resource.data,request.resource.data)
     && transferMarked(resource.data,request.resource.data,id);
+   allow update: if accountActivityOwner() && resource.data.status == 'received' && resource.data.get('walletAmount',0) > 0
+    && !('walletDeposit' in resource.data) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['walletDeposit','walletDepositAt'])
+    && request.resource.data.walletDeposit in ['muhammad-easypaisa','albaraka-ct','albaraka-2']
+    && request.resource.data.walletDepositAt == request.time && walletDeposit(id);
   }
   function transferEventFields(data,before,next,existed,actor,id,time) {
    return data.keys().hasOnly(['transferId','version','action','actorId','actorName','actorRole','reason','before','after','createdAt'])
@@ -1866,20 +1887,37 @@ service cloud.firestore {
    return event.transferId == id && event.createdAt == request.time
     && staffMarked(next.senderId,'staff-transfer',id)
     && (next.recipientKind != 'staff' || next.status != 'received' || staffMarked(next.recipientId,'staff-transfer',id))
-    && (transferCashValue(before)+transferCashValue(next) == 0 || cashMarked('cash','staff-transfer',id))
-    && (!transferLegNeeded(before,next) || (transferLegMarked(before,next,id,'before') && transferLegMarked(before,next,id,'after')));
+    && (transferCashValue(before)+transferCashValue(next) == 0 || (
+     cashMarked('cash','staff-transfer',id)
+     && (!transferLegNeeded(before,next) || (transferLegMarked(before,next,id,'before') && transferLegMarked(before,next,id,'after')))));
   }
   match /staffCashTransfers/{id} {
+   function walletDeposit(id) {
+    let path=pathCashMovements('staff-wallet-'+id);
+    let movement=getAfter(path).data;
+    let account=request.resource.data.walletDeposit;
+    return !exists(path) && movement.kind == 'deposit' && movement.account == account
+     && movement.amount == resource.data.walletAmount && movement.createdAt == request.time
+     && cashMarked(account,'direct','staff-wallet-'+id);
+   }
    allow get: if (member(false) && !exists(pathStaffCashTransfers(id))) && testRunActive();
    allow read: if (transferReader(resource.data)) && testRunActive();
+   function transferSender(data) {
+    let sender=get(pathUsers(data.senderId)).data;
+    return sender.active == true && sender.role == 'zic-salesperson' && sender.name == data.senderName;
+   }
    allow create: if (member(true) && transferBase(request.resource.data,request.auth.uid,currentRecorderName(),request.time)
-    && currentProfile().role == 'zic-salesperson'
-    && request.resource.data.senderId == request.auth.uid && request.resource.data.senderName == currentRecorderName()
+    && (currentProfile().role == 'zic-salesperson' && request.resource.data.senderId == request.auth.uid && request.resource.data.senderName == currentRecorderName()
+     || accountActivityOwner() && transferSender(request.resource.data))
     && request.resource.data.status == 'pending' && request.resource.data.version == 1
     && request.resource.data.createdBy == request.auth.uid && request.resource.data.createdAt == request.time
     && transferTarget(request.resource.data) && transferMarked({},request.resource.data,id)) && testRunActive();
    allow update: if (member(false) && transferUpdateFields(request.resource.data,request.auth.uid,currentRecorderName(),request.time) && transferChange(resource.data,request.resource.data)
     && transferMarked(resource.data,request.resource.data,id)) && testRunActive();
+   allow update: if (accountActivityOwner() && resource.data.status == 'received' && resource.data.get('walletAmount',0) > 0
+    && !('walletDeposit' in resource.data) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['walletDeposit','walletDepositAt'])
+    && request.resource.data.walletDeposit in ['muhammad-easypaisa','albaraka-ct','albaraka-2']
+    && request.resource.data.walletDepositAt == request.time && walletDeposit(id)) && testRunActive();
   }
   function transferEvent(id) {
    let data=request.resource.data;
