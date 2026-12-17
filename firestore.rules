@@ -275,13 +275,16 @@ service cloud.firestore {
      cashMarked('cash','staff-transfer',id)
      && (!transferLegNeeded(before,next) || (transferLegMarked(before,next,id,'before') && transferLegMarked(before,next,id,'after')))));
   }
+  function walletDepositMatches(movement,account,amount,time) {
+   return movement.kind == 'deposit' && movement.account == account
+    && movement.amount == amount && movement.createdAt == time;
+  }
   match /staffCashTransfers/{id} {
    function walletDeposit(id) {
     let path=pathCashMovements('staff-wallet-'+id);
     let movement=getAfter(path).data;
     let account=request.resource.data.walletDeposit;
-    return !exists(path) && movement.kind == 'deposit' && movement.account == account
-     && movement.amount == resource.data.walletAmount && movement.createdAt == request.time
+    return !exists(path) && walletDepositMatches(movement,account,resource.data.walletAmount,request.time)
      && cashMarked(account,'direct','staff-wallet-'+id);
    }
    allow get: if member(false) && !exists(pathStaffCashTransfers(id));
@@ -1711,8 +1714,7 @@ service cloud.firestore {
     let key='wallet-recovery-'+id;
     let path=pathCashMovements(key);
     let m=getAfter(path).data;
-    return !exists(path) && m.kind == 'deposit' && m.amount == resource.data.amount
-     && m.account == resource.data.account && m.createdAt == request.time
+    return !exists(path) && walletDepositMatches(m,resource.data.account,resource.data.amount,request.time)
      && cashMarked(m.account,'direct',key) && data.confirmedAt == request.time;
    }
    allow read: if accountActivityOwner() || member(false) && resource.data.owner == request.auth.uid;
@@ -1917,8 +1919,7 @@ service cloud.firestore {
     let path=pathCashMovements('staff-wallet-'+id);
     let movement=getAfter(path).data;
     let account=request.resource.data.walletDeposit;
-    return !exists(path) && movement.kind == 'deposit' && movement.account == account
-     && movement.amount == resource.data.walletAmount && movement.createdAt == request.time
+    return !exists(path) && walletDepositMatches(movement,account,resource.data.walletAmount,request.time)
      && cashMarked(account,'direct','staff-wallet-'+id);
    }
    allow get: if (member(false) && !exists(pathStaffCashTransfers(id))) && testRunActive();
@@ -2628,8 +2629,7 @@ service cloud.firestore {
     let key='wallet-recovery-'+id;
     let path=pathCashMovements(key);
     let m=getAfter(path).data;
-    return !exists(path) && m.kind == 'deposit' && m.amount == resource.data.amount
-     && m.account == resource.data.account && m.createdAt == request.time
+    return !exists(path) && walletDepositMatches(m,resource.data.account,resource.data.amount,request.time)
      && cashMarked(m.account,'direct',key) && data.confirmedAt == request.time;
    }
    allow read: if (accountActivityOwner() || member(false) && resource.data.owner == request.auth.uid) && testRunActive();
