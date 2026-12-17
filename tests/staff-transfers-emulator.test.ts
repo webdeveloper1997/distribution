@@ -128,6 +128,12 @@ test('split handover keeps wallet funds out of staff cash and credits the compan
  assert.equal((await read(c.a.db,'staffCashAccounts/'+c.h.profile.uid)).balance,70000);
  assert.equal((await read(c.a.db,'staffCashAccounts/'+c.t.profile.uid)).balance,35000);
  assert.equal((await read(c.a.db,company)).balance,1000);
+ const request={walletRequestedAccount:'muhammad-easypaisa',walletRequestedAt:serverTimestamp()};
+ await assert.rejects(updateDoc(doc(c.h.db,'staffCashTransfers',c.id),request),denied);
+ await updateDoc(doc(c.t.db,'staffCashTransfers',c.id),request);
+ await assert.rejects(updateDoc(doc(c.t.db,'staffCashTransfers',c.id),request),denied);
+ assert.equal((await read(c.a.db,company)).balance,1000);
+
  await assert.rejects(updateDoc(doc(c.t.db,'staffCashTransfers',c.id),{walletDeposit:'muhammad-easypaisa',walletDepositAt:serverTimestamp()}),denied);
  await assert.rejects(updateDoc(doc(c.a.db,'staffCashTransfers',c.id),{walletDeposit:'muhammad-easypaisa',walletDepositAt:serverTimestamp()}),denied);
  await confirmWalletDeposit(c.a.db,c.a.profile.uid,received,'muhammad-easypaisa',today());
@@ -136,13 +142,7 @@ test('split handover keeps wallet funds out of staff cash and credits the compan
  await assert.rejects(confirmWalletDeposit(c.a.db,c.a.profile.uid,received,'muhammad-easypaisa',today()));
 });
 
-test('admin records a split on behalf of Hassan while Tajammul retains receipt confirmation',async()=>{
+test('admin cannot submit a handover on behalf of Hassan',async()=>{
  const c=await fixture();
- await writeStaffTransfer(c.a.db,c.a.profile,c.id,null,'save',{...c.input,walletAmount:5000},'',undefined,c.h.profile.uid);
- const row=await current(c);
- assert.equal(row.senderId,c.h.profile.uid);
- assert.equal(row.createdBy,c.a.profile.uid);
- await assert.rejects(writeStaffTransfer(c.a.db,c.a.profile,c.id,row,'receive'));
- await writeStaffTransfer(c.t.db,c.t.profile,c.id,row,'receive');
- assert.equal((await current(c)).receivedBy,c.t.profile.uid);
+ await assert.rejects(writeStaffTransfer(c.a.db,c.a.profile,c.id,null,'save',{...c.input,walletAmount:5000}),/Only Hassan/);
 });

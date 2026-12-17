@@ -5,7 +5,7 @@ import {recorderName} from './document-numbers';
 import type {AccountProfile} from './account-access';
 import {cashTransferRecipient,validateTransferInput,transferWalletDelta,transferCashValue,transferCashLegs,type StaffTransfer,type TransferInput} from './staff-transfers';
 type Action='save'|'receive'|'cancel';
-export async function writeStaffTransfer(db:Firestore,profile:AccountProfile,id:string,expected:StaffTransfer|null,action:Action,input?:TransferInput,reason='',outer?:import('./firestore').Transaction,submittedFor?:string){
+export async function writeStaffTransfer(db:Firestore,profile:AccountProfile,id:string,expected:StaffTransfer|null,action:Action,input?:TransferInput,reason='',outer?:import('./firestore').Transaction){
  if(!id||id.includes('/'))throw Error('Invalid handover reference.');
  if(input)validateTransferInput(input);
  if(reason.length>1000)throw Error('Keep the correction reason within 1,000 characters.');
@@ -19,12 +19,8 @@ export async function writeStaffTransfer(db:Firestore,profile:AccountProfile,id:
   const admin=actor.role==='admin',stamp=serverTimestamp(),version=(before?.version??0)+1;
   let after:StaffTransfer;
   if(!before){
-   if(action!=='save'||!input||(actor.role!=='zic-salesperson'&&!(admin&&submittedFor)))throw Error('Only Hassan or an admin can submit this cash handover.');
-   const senderId=admin?submittedFor:profile.uid;
-   const sender=admin&&senderId?(await tx.get(doc(db,'staffDirectory',senderId))).data():actor;
-   if(!senderId||sender?.active===false||sender?.role!=='zic-salesperson')throw Error('Select an active ZIC representative.');
-   const senderName=recorderName(sender as {role:string;name:string});
-   after={id,...input,senderId,senderName,status:'pending',version,createdBy:profile.uid,createdAt:stamp,updatedBy:profile.uid,updatedAt:stamp,lastEventId:id+'-'+String(version).padStart(10,'0'),lastActorName:actorName,lastReason:''};
+   if(action!=='save'||actor.role!=='zic-salesperson'||!input)throw Error('Only Hassan can submit this cash handover.');
+   after={id,...input,senderId:profile.uid,senderName:actorName,status:'pending',version,createdBy:profile.uid,createdAt:stamp,updatedBy:profile.uid,updatedAt:stamp,lastEventId:id+'-'+String(version).padStart(10,'0'),lastActorName:actorName,lastReason:''};
   }else{
    if(before.status==='cancelled')throw Error('This handover was cancelled.');
    if(action==='receive'){

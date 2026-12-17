@@ -290,18 +290,19 @@ service cloud.firestore {
    }
    allow get: if member(false) && !exists(pathStaffCashTransfers(id));
    allow read: if transferReader(resource.data);
-   function transferSender(data) {
-    let sender=get(pathUsers(data.senderId)).data;
-    return sender.active == true && sender.role == 'zic-salesperson' && sender.name == data.senderName;
-   }
    allow create: if member(true) && transferBase(request.resource.data,request.auth.uid,currentRecorderName(),request.time)
-    && (currentProfile().role == 'zic-salesperson' && request.resource.data.senderId == request.auth.uid && request.resource.data.senderName == currentRecorderName()
-     || accountActivityOwner() && transferSender(request.resource.data))
+    && currentProfile().role == 'zic-salesperson' && request.resource.data.senderId == request.auth.uid && request.resource.data.senderName == currentRecorderName()
     && request.resource.data.status == 'pending' && request.resource.data.version == 1
     && request.resource.data.createdBy == request.auth.uid && request.resource.data.createdAt == request.time
     && transferTarget(request.resource.data) && transferMarked({},request.resource.data,id);
    allow update: if member(false) && transferUpdateFields(request.resource.data,request.auth.uid,currentRecorderName(),request.time) && transferChange(resource.data,request.resource.data)
     && transferMarked(resource.data,request.resource.data,id);
+   allow update: if member(false) && resource.data.recipientId == request.auth.uid
+    && resource.data.status == 'received' && resource.data.get('walletAmount',0) > 0
+    && !resource.data.keys().hasAny(['walletDeposit','walletRequestedAccount'])
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['walletRequestedAccount','walletRequestedAt'])
+    && request.resource.data.walletRequestedAccount in ['muhammad-easypaisa','albaraka-ct','albaraka-2']
+    && request.resource.data.walletRequestedAt == request.time;
    allow update: if accountActivityOwner() && resource.data.status == 'received' && resource.data.get('walletAmount',0) > 0
     && !('walletDeposit' in resource.data) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['walletDeposit','walletDepositAt'])
     && request.resource.data.walletDeposit in ['muhammad-easypaisa','albaraka-ct','albaraka-2']
@@ -1902,18 +1903,19 @@ service cloud.firestore {
    }
    allow get: if (member(false) && !exists(pathStaffCashTransfers(id))) && testRunActive();
    allow read: if (transferReader(resource.data)) && testRunActive();
-   function transferSender(data) {
-    let sender=get(pathUsers(data.senderId)).data;
-    return sender.active == true && sender.role == 'zic-salesperson' && sender.name == data.senderName;
-   }
    allow create: if (member(true) && transferBase(request.resource.data,request.auth.uid,currentRecorderName(),request.time)
-    && (currentProfile().role == 'zic-salesperson' && request.resource.data.senderId == request.auth.uid && request.resource.data.senderName == currentRecorderName()
-     || accountActivityOwner() && transferSender(request.resource.data))
+    && currentProfile().role == 'zic-salesperson' && request.resource.data.senderId == request.auth.uid && request.resource.data.senderName == currentRecorderName()
     && request.resource.data.status == 'pending' && request.resource.data.version == 1
     && request.resource.data.createdBy == request.auth.uid && request.resource.data.createdAt == request.time
     && transferTarget(request.resource.data) && transferMarked({},request.resource.data,id)) && testRunActive();
    allow update: if (member(false) && transferUpdateFields(request.resource.data,request.auth.uid,currentRecorderName(),request.time) && transferChange(resource.data,request.resource.data)
     && transferMarked(resource.data,request.resource.data,id)) && testRunActive();
+   allow update: if (member(false) && resource.data.recipientId == request.auth.uid
+    && resource.data.status == 'received' && resource.data.get('walletAmount',0) > 0
+    && !resource.data.keys().hasAny(['walletDeposit','walletRequestedAccount'])
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['walletRequestedAccount','walletRequestedAt'])
+    && request.resource.data.walletRequestedAccount in ['muhammad-easypaisa','albaraka-ct','albaraka-2']
+    && request.resource.data.walletRequestedAt == request.time) && testRunActive();
    allow update: if (accountActivityOwner() && resource.data.status == 'received' && resource.data.get('walletAmount',0) > 0
     && !('walletDeposit' in resource.data) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['walletDeposit','walletDepositAt'])
     && request.resource.data.walletDeposit in ['muhammad-easypaisa','albaraka-ct','albaraka-2']
