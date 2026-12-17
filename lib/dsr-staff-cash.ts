@@ -14,7 +14,7 @@ export function dsrStaffCash(date:string,entries:Entry[],expenses:Expense[],hand
  for(const transfer of transfers)if(transfer.date===date&&transfer.status==='received'){
   const sender=person(transfer.senderId);sender.transfers.push(transfer);
   // Imran's company receipts already have a matching cashHandovers posting.
-  if(transfer.recipientKind==='staff'){sender.outgoing+=transfer.amount;const recipient=person(transfer.recipientId);recipient.incoming+=transfer.amount;recipient.transfers.push(transfer);}
+  if(transfer.recipientKind==='staff'){sender.outgoing+=transfer.amount;const recipient=person(transfer.recipientId);recipient.incoming+=transfer.amount-(transfer.walletAmount??0);recipient.transfers.push(transfer);}
  }
  for(const row of result.values()){
   row.remaining=row.collected+row.incoming-row.outgoing-row.expenses-row.received;

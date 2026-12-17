@@ -40,3 +40,11 @@ test('DSR places quantity and per-piece PKR price together below the product nam
  report.accounts[0].records[0].goods=['Oil\n6 pieces · 800 PKR/pc'];
  assert.match(text(layoutDailyReport(report,measure)),/6 pieces · 800 PKR\/pc/);
 });
+
+test('the DSR PDF discloses a cash collection transferred via a staff wallet',()=>{
+ const report=fixture();
+ report.walletTransfers=[{id:'split',recipient:'Tajammul',amount:250000,account:'muhammad-easypaisa',verified:true}];
+ const output=text(layoutDailyReport(report,measure));
+ assert.match(output,/Less: cash moved to staff wallets/);
+ assert.match(output,/Tajammul · Deposited to Muhammad\s+Easypaisa/);
+});

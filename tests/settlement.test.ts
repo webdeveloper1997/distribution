@@ -11,3 +11,17 @@ test('DSR includes only known retailers, including merged sources, and excludes 
 test('online DSR details reconcile every active receipt to the selected account total',()=>{const entries=[{...row,id:'easy1',paymentAccount:'muhammad-easypaisa'},{...row,id:'easy2',type:'cash-sale'},{...row,id:'easy3',status:'approved'},{...row,id:'cancelled',status:'cancelled'},{...row,id:'credit',type:'sale'},{...row,id:'bank',paymentAccount:'albaraka-ct'}].map((e:any)=>['easy2','easy3','cancelled','credit'].includes(e.id)?{...e,paymentAccount:'muhammad-easypaisa'}:e);const details=onlineDSRReceipts(entries,'muhammad-easypaisa');assert.deepEqual(details.map(e=>e.id),['easy1','easy2','easy3']);assert.equal(details.reduce((n,e)=>n+e.amount,0),settlementTotals(entries,[]).online['muhammad-easypaisa']);assert.equal(onlineDSRReceipts(entries,'albaraka-ct').length,1);assert.deepEqual(onlineDSRReceipts(entries,'cash'),[]);});
 
 test('DSR totals and approval matching ignore external and legacy expenses',()=>{const entries=[{...row,status:'approved'}],included:any={id:'inside',origin:'dsr',amount:500,status:'approved',version:1},outside:any={id:'outside',origin:'expenses',amount:99999,status:'pending',version:1},legacy:any={id:'legacy',amount:88888,status:'pending',version:1};const totals=settlementTotals(entries,[included,outside,legacy]);assert.equal(totals.expenses,500);assert.equal(totals.pending,0);const report:any={entryVersions:{r:entryStamp(entries[0])},expenseVersions:{inside:expenseStamp(included)},handoverIds:[]};assert.equal(reportMatches(report,entries,[included,outside,legacy],[]),true);assert.equal(reportMatches(report,entries,[{...included,version:2},outside],[]),false);});
+
+import {dsrStaffCash} from '../lib/dsr-staff-cash';
+import type {StaffTransfer} from '../lib/staff-transfers';
+test('a split handover removes digital funds from DSR physical cash without changing collections',()=>{
+ const date='2026-12-17';
+ const recovery={id:'receipt',date,retailerId:'shop',type:'recovery',paymentAccount:'cash',cashCustody:'staff',createdBy:'h',status:'pending',amount:1500000} as import('../lib/ledger').Entry;
+ const transfer={id:'split',date,status:'received',senderId:'h',recipientId:'t',recipientKind:'staff',amount:1500000,walletAmount:250000} as StaffTransfer;
+ const [h,t]=dsrStaffCash(date,[recovery],[],[],[transfer]);
+ assert.equal(h.collected,1500000);
+ assert.equal(h.remaining,0);
+ assert.equal(t.remaining,1250000);
+ const [,deposited]=dsrStaffCash(date,[recovery],[],[],[{...transfer,walletDeposit:'muhammad-easypaisa'}]);
+ assert.equal(deposited.remaining,1250000);
+});

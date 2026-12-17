@@ -121,7 +121,7 @@ function TransferHistory({transfer,onClose}:{transfer:StaffTransfer;onClose:()=>
  return <TransferDialog title="Handover history" onClose={onClose}>{error&&<p className="alert" role="alert">{error}</p>}{!loaded&&!error&&<p className="quiet">Loading history…</p>}<div className="staff-transfer-events">{events.map(event=><article key={event.id}><strong>{({submitted:'Submitted',received:'Receipt confirmed',edited:'Edited',corrected:'Admin correction',cancelled:'Cancelled'} as Record<string,string>)[event.action]} · {event.actorName}</strong><small>{time(event.createdAt)}</small><p>PKR {money(event.after.amount)} · {event.after.date} · {event.after.recipientName}</p>{event.before.amount!==undefined&&event.before.amount!==event.after.amount&&<p>Amount changed from PKR {money(event.before.amount)}</p>}{event.before.date&&event.before.date!==event.after.date&&<p>Date changed from {event.before.date}</p>}{event.before.recipientId&&event.before.recipientId!==event.after.recipientId&&<p>Recipient changed from {event.before.recipientName}</p>}{event.after.note&&<p>{event.after.note}</p>}{event.reason&&<p>{event.reason}</p>}</article>)}</div></TransferDialog>;
 }
 
-function WalletDeposit({row,onClose,onSaved}:{row:StaffTransfer;onClose:()=>void;onSaved:()=>void}){
+export function WalletDeposit({row,onClose,onSaved}:{row:StaffTransfer;onClose:()=>void;onSaved:()=>void}){
  const {profile}=useAccount();
  const [account,setAccount]=useState<NonNullable<StaffTransfer['walletDeposit']>>(row.walletRequestedAccount??'muhammad-easypaisa');
  const [date,setDate]=useState(today()),[busy,setBusy]=useState(false),[error,setError]=useState('');

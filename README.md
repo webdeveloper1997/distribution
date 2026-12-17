@@ -104,3 +104,5 @@ New recoveries can be recorded as My wallet. The recovery keeps its usual approv
 For a standalone recovery into a staff wallet, choose Online, then My wallet.
 
 Wallet deposit confirmations require an independently checked amount and payment reference. The same reference in the same company account can only be used once across both wallet deposit flows. Reject only when the payment did not arrive. Rejection releases the staff wallet portion while preserving the original recovery and company balance.
+
+DSR excludes the wallet portion of a received split handover from physical cash. Admins can verify the deposit in DSR’s Online step, and approved PDFs show the transfer separately from retailer collections. My wallet displays physical cash, available wallet funds and their total. Test resets restore fresh staff cash and a pending split-handover example.

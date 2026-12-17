@@ -31,7 +31,7 @@ export function testFixtures(uid:string){
   ['staffCashAccounts/test-hassan',{balance:100000,pending:0,handoverReserved:20000}],
  ];
  for(const kind of ['staff','cash'] as const){
-  const id='test-incoming-'+kind,eventId=id+'-0000000001',data={senderId:'test-hassan',senderName:'Hassan',recipientId:uid,recipientName:kind==='staff'?'Test Salesperson':'Test Accountant',recipientKind:kind,amount:10000,date,note:'Test handover. Switch to '+(kind==='staff'?'Salesman':'Accountant')+' view to confirm receipt.',status:'pending',version:1,createdBy:'test-hassan',createdAt:stamp,updatedBy:'test-hassan',updatedAt:stamp,lastEventId:eventId,lastActorName:'Hassan',lastReason:''};
+  const id='test-incoming-'+kind,eventId=id+'-0000000001',data={senderId:'test-hassan',senderName:'Hassan',recipientId:uid,recipientName:kind==='staff'?'Test Salesperson':'Test Accountant',recipientKind:kind,amount:10000,...(kind==='staff'?{walletAmount:2500}:{}),date,note:'Test handover. Switch to '+(kind==='staff'?'Salesman':'Accountant')+' view to confirm receipt.',status:'pending',version:1,createdBy:'test-hassan',createdAt:stamp,updatedBy:'test-hassan',updatedAt:stamp,lastEventId:eventId,lastActorName:'Hassan',lastReason:''};
   transferFixtures.push(['staffCashTransfers/'+id,data],['staffTransferEvents/'+eventId,{transferId:id,version:1,action:'submitted',actorId:'test-hassan',actorName:'Hassan',actorRole:'zic-salesperson',reason:'',before:{},after:data,createdAt:stamp}]);
  }
 

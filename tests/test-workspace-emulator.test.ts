@@ -81,6 +81,10 @@ test('reset restores fixtures and rejects late writes from the previous generati
  assert.equal((await getDocFromServer(doc(c.db,prefix+'/retailers/test-retailer'))).data()!.notes,'Testing only');
  assert.equal((await getDocFromServer(doc(c.db,prefix+'/inventoryProducts/test-product'))).data()!.quantityPieces,120);
  assert.equal((await getDocsFromServer(collection(c.db,prefix+'/entries'))).size,0);
+ assert.equal((await getDocFromServer(doc(c.db,prefix+'/staffCashAccounts/'+c.uid))).data()!.balance,100000);
+ const split=(await getDocFromServer(doc(c.db,prefix+'/staffCashTransfers/test-incoming-staff'))).data()!;
+ assert.equal(split.status,'pending');assert.equal(split.walletAmount,2500);
+ assert.equal((await getDocsFromServer(collection(c.db,prefix+'/walletRecoveryDeposits'))).size,0);
  await clearOldTestRun(c.db,c);assert.equal((await owner(c.prefix+'/retailers/test-retailer')),null);
 });
 test('production references stay unchanged on an unscoped database and fixture contacts contain no real numbers',async()=>{
@@ -188,7 +192,7 @@ test('cash handover fixtures support recipient confirmations and admin correctio
  await changeTestRole(c.db,c,'salesman');
  const staff={...await read(c,'staffCashTransfers/test-incoming-staff'),id:'test-incoming-staff'} as import('../lib/staff-transfers').StaffTransfer;
  await writeStaffTransfer(c.db,profile('salesman'),staff.id,staff,'receive');
- assert.equal((await read(c,'staffCashAccounts/'+c.uid)).balance,110000);
+ assert.equal((await read(c,'staffCashAccounts/'+c.uid)).balance,107500);
  await changeTestRole(c.db,c,'accountant');
  const cash={...await read(c,'staffCashTransfers/test-incoming-cash'),id:'test-incoming-cash'} as import('../lib/staff-transfers').StaffTransfer;
  await writeStaffTransfer(c.db,profile('accountant'),cash.id,cash,'receive');

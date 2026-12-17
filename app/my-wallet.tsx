@@ -6,22 +6,34 @@ import {money,parseAmount,today,type Entry} from '@/lib/ledger';
 import {CASH_ACCOUNTS,cashAccountName} from '@/lib/cash-accounts';
 import type {StaffTransfer} from '@/lib/staff-transfers';
 import {confirmRecoveryDeposit,type WalletRecoveryDeposit} from '@/lib/wallet-recovery';
+import {staffCashSummary} from '@/lib/staff-cash-summary';
+import {isLegacyStaffCash} from '@/lib/staff-cash-effects';
+import type {Expense,StaffCash} from '@/lib/expenses';
 import {useStaffDirectory} from '@/lib/use-staff-directory';
 import {useAccount} from './auth-gate';
 
 const destinations=CASH_ACCOUNTS.filter(a=>a.id==='muhammad-easypaisa'||a.id.startsWith('albaraka'));
 type Portion={id:string;amount:number;source:'handover'|'recovery'};
 export default function MyWallet({entries}:{entries:Entry[]}){
- const {profile}=useAccount();
+ const {profile,scope}=useAccount();
  const uid=profile.uid;
+ const [cash,setCash]=useState<StaffCash>();
+ const [expenses,setExpenses]=useState<Expense[]>();
  const [handovers,setHandovers]=useState<StaffTransfer[]>();
  const [deposits,setDeposits]=useState<Set<string>>();
  const [accountantRows,setAccountantRows]=useState<Portion[]>();
  const [open,setOpen]=useState(false),[selection,choose]=useState(''),[account,setAccount]=useState('muhammad-easypaisa'),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const locked=useRef(false);
  useEffect(()=>{
+  setCash(undefined);setExpenses(undefined);setHandovers(undefined);setDeposits(undefined);setAccountantRows(undefined);setError('');
   const fail=()=>setError('Wallet could not sync. Reopen to retry.');
   const stop=[
+   onSnapshot(doc(db,'staffCashAccounts',uid),{includeMetadataChanges:true},s=>{
+    if(!s.metadata.fromCache)setCash({id:uid,balance:0,pending:0,...s.data()} as StaffCash);
+   },fail),
+   onSnapshot(query(collection(db,'expenses'),where('staffId','==',uid),where('staffVisible','==',true),where('account','==','staff'),where('status','==','pending')),{includeMetadataChanges:true},s=>{
+    if(!s.metadata.fromCache)setExpenses(s.docs.map(d=>({...d.data(),id:d.id} as Expense)));
+   },fail),
    onSnapshot(query(collection(db,'staffCashTransfers'),where('recipientId','==',uid)),s=>setHandovers(s.docs.map(d=>({...d.data(),id:d.id} as StaffTransfer))),fail),
    onSnapshot(query(collection(db,'walletRecoveryDeposits'),where('owner','==',uid)),s=>setDeposits(new Set(s.docs.filter(d=>!d.data().rejectedAt).map(d=>d.id))),fail)
   ];
@@ -32,7 +44,7 @@ export default function MyWallet({entries}:{entries:Entry[]}){
    })),fail));
   }
   return ()=>stop.forEach(unsubscribe=>unsubscribe());
- },[uid,profile.role]);
+ },[scope,uid,profile.role]);
  const sources=new Map<string,Portion>();
  for(const row of accountantRows??[])sources.set(row.id,row);
  for(const e of entries){
@@ -43,6 +55,9 @@ export default function MyWallet({entries}:{entries:Entry[]}){
  }
  const available=[...[...sources.values()].filter(r=>!deposits?.has(r.id)),...handovers?.flatMap(r=>r.status==='received'&&r.walletAmount&&!r.walletDeposit&&!r.walletRequestedAccount?[{id:r.id,amount:r.walletAmount,source:'handover' as const}]:[])??[]];
  const total=available.reduce((sum,r)=>sum+r.amount,0);
+ const legacyCash=entries.filter(e=>e.createdBy===uid&&isLegacyStaffCash(e)).reduce((n,e)=>n+e.amount,0);
+ const cashHeld=staffCashSummary(cash,expenses??[],uid,legacyCash).remaining;
+ const cashReady=!!cash&&!!expenses;
  const ready=!!handovers&&!!deposits&&(profile.role!=='accountant'||!!accountantRows);
  const key=(r:Portion)=>r.source+'-'+r.id;
  const picked=selection?available.find(r=>key(r)===selection):available[0];
@@ -57,7 +72,11 @@ export default function MyWallet({entries}:{entries:Entry[]}){
   finally{locked.current=false;setBusy(false);}
  }
  return <section className="staff-transfers-page">
-  <div className="staff-transfer-available"><span>Wallet balance</span><strong>PKR {ready?money(total):'—'}</strong></div>
+  <div className="staff-transfer-available">
+   <span>Cash held</span><strong>PKR {cashReady?money(cashHeld):'—'}</strong>
+   <span>Wallet balance</span><strong>PKR {ready?money(total):'—'}</strong>
+   <span>Total held</span><strong>PKR {ready&&cashReady?money(cashHeld+total):'—'}</strong>
+  </div>
   {error&&<p className="alert" role="alert">{error}</p>}
   {!open&&<button className="primary" disabled={!ready||!total} onClick={()=>setOpen(true)}>Transfer to company</button>}
   {open&&<form className="staff-transfer-card" onSubmit={e=>{e.preventDefault();void requestDeposit();}}>
