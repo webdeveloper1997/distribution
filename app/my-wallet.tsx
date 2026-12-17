@@ -2,7 +2,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {collection,doc,onSnapshot,query,serverTimestamp,setDoc,updateDoc,where} from '@/lib/firestore';
 import {db} from '@/lib/firebase';
-import {money,today,type Entry} from '@/lib/ledger';
+import {money,parseAmount,today,type Entry} from '@/lib/ledger';
 import {CASH_ACCOUNTS,cashAccountName} from '@/lib/cash-accounts';
 import type {StaffTransfer} from '@/lib/staff-transfers';
 import {confirmRecoveryDeposit,type WalletRecoveryDeposit} from '@/lib/wallet-recovery';
@@ -23,7 +23,7 @@ export default function MyWallet({entries}:{entries:Entry[]}){
   const fail=()=>setError('Wallet could not sync. Reopen to retry.');
   const stop=[
    onSnapshot(query(collection(db,'staffCashTransfers'),where('recipientId','==',uid)),s=>setHandovers(s.docs.map(d=>({...d.data(),id:d.id} as StaffTransfer))),fail),
-   onSnapshot(query(collection(db,'walletRecoveryDeposits'),where('owner','==',uid)),s=>setDeposits(new Set(s.docs.map(d=>d.id))),fail)
+   onSnapshot(query(collection(db,'walletRecoveryDeposits'),where('owner','==',uid)),s=>setDeposits(new Set(s.docs.filter(d=>!d.data().rejectedAt).map(d=>d.id))),fail)
   ];
   if(profile.role==='accountant'){
    stop.push(onSnapshot(query(collection(db,'approvalRequests'),where('uid','==',uid)),s=>setAccountantRows(s.docs.flatMap(d=>{
@@ -76,7 +76,7 @@ export function WalletDepositInbox(){
  const [busy,setBusy]=useState(''),[error,setError]=useState('');
  useEffect(()=>{
   if(profile.role!=='admin')return;
-  return onSnapshot(collection(db,'walletRecoveryDeposits'),s=>setRows(s.docs.flatMap(d=>d.data().confirmedAt?[]:[{...d.data(),id:d.id} as WalletRecoveryDeposit])),()=>setError('Could not load wallet deposits.'));
+  return onSnapshot(collection(db,'walletRecoveryDeposits'),s=>setRows(s.docs.flatMap(d=>d.data().confirmedAt||d.data().rejectedAt?[]:[{...d.data(),id:d.id} as WalletRecoveryDeposit])),()=>setError('Could not load wallet deposits.'));
  },[profile.role]);
  if(profile.role!=='admin'||!rows.length&&!error)return null;
  return <section className="staff-transfer-list" aria-label="Wallet deposits">
@@ -87,14 +87,22 @@ export function WalletDepositInbox(){
    <p>{cashAccountName(row.account)}</p>
    <form onSubmit={async e=>{
     e.preventDefault();if(busy)return;
-    const date=String(new FormData(e.currentTarget).get('date'));
+    const fields=new FormData(e.currentTarget);
+    const reject=(e.nativeEvent as SubmitEvent).submitter?.getAttribute('value')==='reject';
+    if(reject&&!window.confirm('Reject only if no money arrived. Return this amount to the staff wallet?'))return;
     setBusy(row.id);setError('');
-    try{await confirmRecoveryDeposit(db,profile.uid,row.id,date);}
+    try{
+     if(reject)await updateDoc(doc(db,'walletRecoveryDeposits',row.id),{rejectedAt:serverTimestamp()});
+     else await confirmRecoveryDeposit(db,profile.uid,row.id,{date:String(fields.get('date')),reference:String(fields.get('reference')),amount:parseAmount(String(fields.get('amount')))});
+    }
     catch(reason){setError(reason instanceof Error?reason.message:'Could not confirm deposit.');}
     finally{setBusy('');}
    }}>
     <label>Received date<input name="date" type="date" defaultValue={today()} max={today()} required/></label>
+    <label>Amount received (PKR)<input name="amount" inputMode="decimal" required/></label>
+    <label>Payment reference<input name="reference" maxLength={100} required/></label>
     <button className="primary" disabled={!!busy}>Confirm receipt</button>
+    <button type="submit" className="secondary" value="reject" formNoValidate disabled={!!busy}>Reject transfer</button>
    </form>
   </article>)}
  </section>;

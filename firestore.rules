@@ -282,14 +282,14 @@ service cloud.firestore {
    return movement.kind == 'deposit' && movement.account == account
     && movement.amount == amount && movement.createdAt == time;
   }
+  function walletBankReference(ref) { return ref.matches('^[A-Z0-9]{4,80}$'); }
+  function walletBankPosted(account,amount,reference) {
+   let key='wallet-bank-'+account+'-'+reference;
+   let path=pathCashMovements(key);
+   return walletBankReference(reference) && !exists(path)
+    && walletDepositMatches(getAfter(path).data,account,amount,request.time) && cashMarked(account,'direct',key);
+  }
   match /staffCashTransfers/{id} {
-   function walletDeposit(id) {
-    let path=pathCashMovements('staff-wallet-'+id);
-    let movement=getAfter(path).data;
-    let account=request.resource.data.walletDeposit;
-    return !exists(path) && walletDepositMatches(movement,account,resource.data.walletAmount,request.time)
-     && cashMarked(account,'direct','staff-wallet-'+id);
-   }
    allow get: if member(false) && !exists(pathStaffCashTransfers(id));
    allow read: if transferReader(resource.data);
    allow create: if member(true) && transferBase(request.resource.data,request.auth.uid,currentRecorderName(),request.time)
@@ -301,14 +301,18 @@ service cloud.firestore {
     && transferMarked(resource.data,request.resource.data,id);
    allow update: if member(false) && resource.data.recipientId == request.auth.uid
     && resource.data.status == 'received' && resource.data.get('walletAmount',0) > 0
-    && !resource.data.keys().hasAny(['walletDeposit','walletRequestedAccount'])
+    && !('walletDeposit' in resource.data) && resource.data.get('walletRequestedAccount',null) == null
     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['walletRequestedAccount','walletRequestedAt'])
     && walletCompanyAccount(request.resource.data.walletRequestedAccount)
     && request.resource.data.walletRequestedAt == request.time;
    allow update: if accountActivityOwner() && resource.data.status == 'received' && resource.data.get('walletAmount',0) > 0
-    && !('walletDeposit' in resource.data) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['walletDeposit','walletDepositAt'])
+    && !('walletDeposit' in resource.data) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['walletDeposit','walletDepositAt','walletBankReference'])
     && walletCompanyAccount(request.resource.data.walletDeposit)
-    && request.resource.data.walletDepositAt == request.time && walletDeposit(id);
+    && request.resource.data.walletDepositAt == request.time && walletBankPosted(request.resource.data.walletDeposit,resource.data.walletAmount,request.resource.data.walletBankReference);
+   allow update: if accountActivityOwner() && !('walletDeposit' in resource.data)
+    && resource.data.get('walletRequestedAccount',null) != null
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['walletRequestedAccount','walletRejectedAt'])
+    && request.resource.data.walletRequestedAccount == null && request.resource.data.walletRejectedAt == request.time;
   }
   function transferEventFields(data,before,next,existed,actor,id,time) {
    return data.keys().hasOnly(['transferId','version','action','actorId','actorName','actorRole','reason','before','after','createdAt'])
@@ -1718,20 +1722,22 @@ service cloud.firestore {
    return row.uid == uid && row.status == 'pending' && row.walletAmount == amount;
   }
   match /walletRecoveryDeposits/{id} {
-   function walletRecoveryConfirmation(data) {
-    let key='wallet-recovery-'+id;
-    let path=pathCashMovements(key);
-    let m=getAfter(path).data;
-    return !exists(path) && walletDepositMatches(m,resource.data.account,resource.data.amount,request.time)
-     && cashMarked(m.account,'direct',key) && data.confirmedAt == request.time;
+   function validWalletSource() {
+    return exists(pathEntries(id)) ? walletRecoverySource(get(pathEntries(id)).data,request.auth.uid,request.resource.data.amount)
+     : pendingWalletSource(get(pathApprovalRequests(id)).data,request.auth.uid,request.resource.data.amount);
    }
    allow read: if accountActivityOwner() || member(false) && resource.data.owner == request.auth.uid;
    allow create: if member(false) && walletRecoveryFields(request.resource.data,request.auth.uid,request.time)
-    && (exists(pathEntries(id)) ? walletRecoverySource(get(pathEntries(id)).data,request.auth.uid,request.resource.data.amount)
-     : pendingWalletSource(get(pathApprovalRequests(id)).data,request.auth.uid,request.resource.data.amount));
+    && validWalletSource();
    allow update: if accountActivityOwner() && !('confirmedAt' in resource.data)
-    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['confirmedAt'])
-    && walletRecoveryConfirmation(request.resource.data);
+    && !('rejectedAt' in resource.data) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['confirmedAt','bankReference'])
+    && request.resource.data.confirmedAt == request.time
+    && walletBankPosted(resource.data.account,resource.data.amount,request.resource.data.bankReference);
+   allow update: if accountActivityOwner() && !resource.data.keys().hasAny(['confirmedAt','rejectedAt'])
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rejectedAt']) && request.resource.data.rejectedAt == request.time;
+   allow update: if member(false) && 'rejectedAt' in resource.data && !('confirmedAt' in resource.data)
+    && resource.data.owner == request.auth.uid && request.resource.data.amount == resource.data.amount
+    && walletRecoveryFields(request.resource.data,request.auth.uid,request.time) && validWalletSource();
   }
   // BEGIN GENERATED TEST WORKSPACE RULES
   function testOwner(owner) {
@@ -1925,14 +1931,13 @@ service cloud.firestore {
      cashMarked('cash','staff-transfer',id)
      && (!transferLegNeeded(before,next) || (transferLegMarked(before,next,id,'before') && transferLegMarked(before,next,id,'after')))));
   }
+  function walletBankPosted(account,amount,reference) {
+   let key='wallet-bank-'+account+'-'+reference;
+   let path=pathCashMovements(key);
+   return walletBankReference(reference) && !exists(path)
+    && walletDepositMatches(getAfter(path).data,account,amount,request.time) && cashMarked(account,'direct',key);
+  }
   match /staffCashTransfers/{id} {
-   function walletDeposit(id) {
-    let path=pathCashMovements('staff-wallet-'+id);
-    let movement=getAfter(path).data;
-    let account=request.resource.data.walletDeposit;
-    return !exists(path) && walletDepositMatches(movement,account,resource.data.walletAmount,request.time)
-     && cashMarked(account,'direct','staff-wallet-'+id);
-   }
    allow get: if (member(false) && !exists(pathStaffCashTransfers(id))) && testRunActive();
    allow read: if (transferReader(resource.data)) && testRunActive();
    allow create: if (member(true) && transferBase(request.resource.data,request.auth.uid,currentRecorderName(),request.time)
@@ -1944,14 +1949,18 @@ service cloud.firestore {
     && transferMarked(resource.data,request.resource.data,id)) && testRunActive();
    allow update: if (member(false) && resource.data.recipientId == request.auth.uid
     && resource.data.status == 'received' && resource.data.get('walletAmount',0) > 0
-    && !resource.data.keys().hasAny(['walletDeposit','walletRequestedAccount'])
+    && !('walletDeposit' in resource.data) && resource.data.get('walletRequestedAccount',null) == null
     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['walletRequestedAccount','walletRequestedAt'])
     && walletCompanyAccount(request.resource.data.walletRequestedAccount)
     && request.resource.data.walletRequestedAt == request.time) && testRunActive();
    allow update: if (accountActivityOwner() && resource.data.status == 'received' && resource.data.get('walletAmount',0) > 0
-    && !('walletDeposit' in resource.data) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['walletDeposit','walletDepositAt'])
+    && !('walletDeposit' in resource.data) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['walletDeposit','walletDepositAt','walletBankReference'])
     && walletCompanyAccount(request.resource.data.walletDeposit)
-    && request.resource.data.walletDepositAt == request.time && walletDeposit(id)) && testRunActive();
+    && request.resource.data.walletDepositAt == request.time && walletBankPosted(request.resource.data.walletDeposit,resource.data.walletAmount,request.resource.data.walletBankReference)) && testRunActive();
+   allow update: if (accountActivityOwner() && !('walletDeposit' in resource.data)
+    && resource.data.get('walletRequestedAccount',null) != null
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['walletRequestedAccount','walletRejectedAt'])
+    && request.resource.data.walletRequestedAccount == null && request.resource.data.walletRejectedAt == request.time) && testRunActive();
   }
   function transferEvent(id) {
    let data=request.resource.data;
@@ -2636,20 +2645,22 @@ service cloud.firestore {
    allow create,update: if (accountActivityOwner() && analyticsFields(request.resource.data,resource == null ? 1 : resource.data.version+1,request.auth.uid,request.time,true)) && testRunActive();
   }
   match /walletRecoveryDeposits/{id} {
-   function walletRecoveryConfirmation(data) {
-    let key='wallet-recovery-'+id;
-    let path=pathCashMovements(key);
-    let m=getAfter(path).data;
-    return !exists(path) && walletDepositMatches(m,resource.data.account,resource.data.amount,request.time)
-     && cashMarked(m.account,'direct',key) && data.confirmedAt == request.time;
+   function validWalletSource() {
+    return exists(pathEntries(id)) ? walletRecoverySource(get(pathEntries(id)).data,request.auth.uid,request.resource.data.amount)
+     : pendingWalletSource(get(pathApprovalRequests(id)).data,request.auth.uid,request.resource.data.amount);
    }
    allow read: if (accountActivityOwner() || member(false) && resource.data.owner == request.auth.uid) && testRunActive();
    allow create: if (member(false) && walletRecoveryFields(request.resource.data,request.auth.uid,request.time)
-    && (exists(pathEntries(id)) ? walletRecoverySource(get(pathEntries(id)).data,request.auth.uid,request.resource.data.amount)
-     : pendingWalletSource(get(pathApprovalRequests(id)).data,request.auth.uid,request.resource.data.amount))) && testRunActive();
+    && validWalletSource()) && testRunActive();
    allow update: if (accountActivityOwner() && !('confirmedAt' in resource.data)
-    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['confirmedAt'])
-    && walletRecoveryConfirmation(request.resource.data)) && testRunActive();
+    && !('rejectedAt' in resource.data) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['confirmedAt','bankReference'])
+    && request.resource.data.confirmedAt == request.time
+    && walletBankPosted(resource.data.account,resource.data.amount,request.resource.data.bankReference)) && testRunActive();
+   allow update: if (accountActivityOwner() && !resource.data.keys().hasAny(['confirmedAt','rejectedAt'])
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rejectedAt']) && request.resource.data.rejectedAt == request.time) && testRunActive();
+   allow update: if (member(false) && 'rejectedAt' in resource.data && !('confirmedAt' in resource.data)
+    && resource.data.owner == request.auth.uid && request.resource.data.amount == resource.data.amount
+    && walletRecoveryFields(request.resource.data,request.auth.uid,request.time) && validWalletSource()) && testRunActive();
   }
 
    }

@@ -102,3 +102,5 @@ My wallet shows money held from accepted split handovers. Staff can record that 
 New recoveries can be recorded as My wallet. The recovery keeps its usual approval and receivable effects. Wallet receipts stay out of physical cash and company bank balances. Wallet recoveries are available as soon as recorded. Staff can send them to a company account from My wallet. Admins confirm receipt under Cash handovers, independently of retailer recovery approval. Wallet recoveries are immutable so later edits cannot change an amount already held or deposited.
 
 For a standalone recovery into a staff wallet, choose Online, then My wallet.
+
+Wallet deposit confirmations require an independently checked amount and payment reference. The same reference in the same company account can only be used once across both wallet deposit flows. Reject only when the payment did not arrive. Rejection releases the staff wallet portion while preserving the original recovery and company balance.

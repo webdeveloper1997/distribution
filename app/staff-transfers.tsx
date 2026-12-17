@@ -1,7 +1,7 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
 import {ArrowDownLeft,ArrowLeftRight,Check,History,Plus,X} from 'lucide-react';
-import {collection,doc,onSnapshot,query,where} from '@/lib/firestore';
+import {collection,doc,onSnapshot,query,serverTimestamp,updateDoc,where} from '@/lib/firestore';
 import {db} from '@/lib/firebase';
 import {hasAdminPermissions} from '@/lib/account-access';
 import {readArchiveCache,saveArchiveCache} from '@/lib/ledger-cache';
@@ -80,7 +80,7 @@ export default function StaffTransfers(){
  {data.more&&<button className="secondary full" onClick={data.loadMore}>Show more handovers</button>}
  {editing&&<TransferEditor key={editing==='new'?'new':editing.id} transfer={editing==='new'?null:editing} available={available} recipients={staff.filter(s=>s.active!==false&&s.uid!==profile.uid&&cashTransferRecipient(s.role,s.name))} onClose={()=>setEditing(null)} onSaved={()=>done(editing==='new'?'Cash handover submitted.':'Cash handover updated.')}/>}
  {receiving&&<TransferConfirmation transfer={receiving} receive onClose={()=>setReceiving(null)} onSaved={()=>done('Cash receipt confirmed.')}/>}
- {deposit&&<WalletDeposit row={deposit} onClose={()=>setDeposit(null)} onSaved={()=>done('Company deposit confirmed.')}/>}
+ {deposit&&<WalletDeposit row={deposit} onClose={()=>setDeposit(null)} onSaved={()=>done('Wallet deposit updated.')}/>}
  {cancelling&&<TransferConfirmation transfer={cancelling} receive={false} onClose={()=>setCancelling(null)} onSaved={()=>done('Cash handover cancelled.')}/>}
  {history&&<TransferHistory transfer={history} onClose={()=>setHistory(null)}/>}
  </section>;
@@ -131,7 +131,15 @@ function WalletDeposit({row,onClose,onSaved}:{row:StaffTransfer;onClose:()=>void
   <form onSubmit={async e=>{
    e.preventDefault();if(lock.current)return;
    lock.current=true;setBusy(true);setError('');
-   try{await confirmWalletDeposit(db,profile.uid,row,account,date);onSaved();}
+   try{
+    const fields=new FormData(e.currentTarget);
+    const reject=(e.nativeEvent as SubmitEvent).submitter?.getAttribute('value')==='reject';
+    if(reject){
+     if(!window.confirm('Reject only if no money arrived. Return this amount to the staff wallet?')){lock.current=false;setBusy(false);return;}
+     await updateDoc(doc(db,'staffCashTransfers',row.id),{walletRequestedAccount:null,walletRejectedAt:serverTimestamp()});
+    }else await confirmWalletDeposit(db,profile.uid,row,account,{date,reference:String(fields.get('reference')),amount:parseAmount(String(fields.get('amount')))});
+    onSaved();
+   }
    catch(e){setError(failure(e));lock.current=false;setBusy(false);}
   }}>
    <label>Company account<select value={account} onChange={e=>setAccount(e.target.value as typeof account)}>
@@ -139,6 +147,9 @@ function WalletDeposit({row,onClose,onSaved}:{row:StaffTransfer;onClose:()=>void
    </select></label>
    <label>Deposit date<input required type="date" value={date} max={today()} onChange={e=>setDate(e.target.value)}/></label>
    {error&&<p className="alert" role="alert">{error}</p>}
+   <label>Amount received (PKR)<input name="amount" inputMode="decimal" required/></label>
+   <label>Payment reference<input name="reference" maxLength={100} required/></label>
+   {row.walletRequestedAccount&&<button type="submit" className="secondary" value="reject" formNoValidate disabled={busy}>Reject transfer</button>}
    <button className="primary full" disabled={busy}>{busy?'Confirming…':'Confirm deposit'}</button>
   </form>
  </TransferDialog>;

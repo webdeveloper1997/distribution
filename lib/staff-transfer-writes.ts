@@ -1,3 +1,4 @@
+import {walletDepositReference,type WalletDepositProof} from './wallet-recovery';
 import {recordDirectCash} from './cash-account-writes';
 import {postTransaction} from './post-transaction';
 import {doc,runTransaction,serverTimestamp,increment,type Firestore} from './firestore';
@@ -79,12 +80,13 @@ export async function writeStaffTransfer(db:Firestore,profile:AccountProfile,id:
  });
 }
 
-export async function confirmWalletDeposit(db:Firestore,uid:string,expected:StaffTransfer,account:NonNullable<StaffTransfer['walletDeposit']>,date:string){
+export async function confirmWalletDeposit(db:Firestore,uid:string,expected:StaffTransfer,account:NonNullable<StaffTransfer['walletDeposit']>,proof:WalletDepositProof){
  if(!['muhammad-easypaisa','albaraka-ct','albaraka-2'].includes(account))throw Error('Choose a company account.');
  await runTransaction(db,async tx=>{
   const ref=doc(db,'staffCashTransfers',expected.id),snap=await tx.get(ref),row=snap.data() as StaffTransfer|undefined;
   if(!row||row.version!==expected.version||row.status!=='received'||!row.walletAmount||row.walletDeposit)throw Error('This wallet receipt changed or is already deposited.');
-  await recordDirectCash(db,uid,{id:'staff-wallet-'+expected.id,account,kind:'deposit',amount:row.walletAmount,date,note:row.recipientName+' staff wallet deposit'},tx);
-  tx.update(ref,{walletDeposit:account,walletDepositAt:serverTimestamp()});
+  const reference=walletDepositReference(proof,row.walletAmount);
+  await recordDirectCash(db,uid,{id:'wallet-bank-'+account+'-'+reference,account,kind:'deposit',amount:row.walletAmount,date:proof.date,note:'Staff wallet deposit '+expected.id},tx);
+  tx.update(ref,{walletDeposit:account,walletDepositAt:serverTimestamp(),walletBankReference:reference});
  });
 }
