@@ -1,0 +1,46 @@
+import {z} from 'zod';
+import {doc,runTransaction,serverTimestamp,type Firestore} from './firestore';
+import {contactFields,retailerContacts} from './retailer-contacts';
+import type {Retailer} from './ledger';
+import type {Vendor} from './vendor-writes';
+
+export type ContactReview={uid:string;author:string;time:unknown;kind:'new'|'edit';body:string};
+type Party=Retailer|Vendor;
+const details=z.object({phone:z.string().max(40).optional(),name:z.string().trim().min(1).max(200),contacts:z.array(z.object({name:z.string().max(100),phone:z.string().max(40)})).max(10)});
+const changes=z.union([details.strict(),details.extend({location:z.string().max(1000)}).strict(),z.object({notes:z.string().max(20000)}).strict()]);
+function normalized(p:Party,input:unknown){
+ const data=changes.parse(input);
+ if(('balancePaisa' in p||p.accountType==='customer')&&('notes' in data||'location' in data))throw Error('Only contact details can change.');
+ return 'notes' in data?data:{...data,...contactFields(data.contacts)};
+}
+function base(p:Party,patch:object){
+ if('notes' in patch)return JSON.stringify(['notes' in p?p.notes:null]);
+ return JSON.stringify([p.name,p.phone,retailerContacts(p).map(c=>[c.name,c.phone]),...('location' in patch&&'location' in p?[p.location]:[])]);
+}
+export function contactRequest(actor:{uid:string;name:string},p?:Party,input?:unknown){
+ const patch=p?normalized(p,input):null;
+ return {uid:actor.uid,author:actor.name,time:serverTimestamp(),kind:p?'edit':'new',body:p&&patch?JSON.stringify({base:base(p,patch),patch}):''};
+}
+export function pendingPatch(p:Party){
+ if(p.contactReview?.kind!=='edit')return {};
+ const {base:previous,patch}=JSON.parse(p.contactReview.body);
+ const result=normalized(p,patch);
+ if(previous!==base(p,result))throw Error('Details changed since submission.');
+ return result;
+}
+export function displayContact<T extends Party>(p:T):T{
+ try{return p.contactReview?{...p,...pendingPatch(p)}:p;}catch{return p;}
+}
+export function contactColor(p:Party){return p.contactReview?'contact-waiting':'contact-verified';}
+export async function decideContact(db:Firestore,uid:string,p:Party,approve:boolean){
+ const vendor='balancePaisa' in p;
+ await runTransaction(db,async tx=>{
+  const ref=doc(db,vendor?'vendors':'retailers',p.id);
+  const current=(await tx.get(ref)).data() as Party|undefined;
+  const review=current?.contactReview;
+  if(!current||!review||review.uid!==p.contactReview?.uid||review.body!==p.contactReview.body||review.kind!==p.contactReview.kind||JSON.stringify(review.time)!==JSON.stringify(p.contactReview.time))throw Error('Request changed. Refresh and retry.');
+  if(approve&&('balancePaisa' in current?current.deleted:current.deletedAt||current.mergedInto))throw Error('Account is no longer active.');
+  const patch=approve?pendingPatch(current):{};
+  tx.update(ref,{...patch,contactReview:null,...(vendor?{version:(current as Vendor).version+1,updatedBy:uid,updatedAt:serverTimestamp()}:{})});
+ });
+}

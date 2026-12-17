@@ -205,3 +205,22 @@ test('pending Office sales reserve their location and approvals and returns pres
  const after=await read(c.db,'inventoryProducts/'+p.id);assert.equal(after.officePieces,3);assert.equal(after.quantityPieces,9);
  assert.equal(after.quantityPieces-after.officePieces,6);
 });
+
+import {contactRequest,decideContact} from '../lib/contact-review';
+test('sales to a provisional retailer can be verified separately from the shop',async()=>{
+ const c=await fixture(),staff=await client('salesman');
+ c.retailerId=prefix+randomUUID();paths.add('/retailers/'+c.retailerId);
+ const ref=doc(staff.db,'retailers',c.retailerId);
+ const create=writeBatch(staff.db);
+ create.set(ref,{name:'New shop',area:'',phone:'',location:'',notes:'',source:'manual',opening:[0,0,0,0],asOf:today(),contactReview:contactRequest({...staff,name:'Tajammul'})});
+ await create.commit();
+ const entry:Entry={...sale(c),customerBalanceBefore:0,customerBalanceAfter:4000,createdBy:staff.uid,createdRole:'salesman',status:'pending'};
+ const batch=writeBatch(staff.db);
+ batch.set(doc(staff.db,'entries',entry.id),encodeEntry(entry));batch.update(ref,{ledgerUpdatedAt:serverTimestamp()});await batch.commit();
+ assert.equal((await context(c)).before,0);
+ await reviewEntry(c.db,c.uid,entry,'approved',await context(c));
+ const shop=await read(c.db,'retailers/'+c.retailerId);
+ assert.equal(shop.contactReview.kind,'new');
+ await decideContact(c.db,c.uid,{...shop,id:c.retailerId},true);
+ assert.equal((await context(c)).before,4000);
+});

@@ -50,7 +50,7 @@ test('contact editing uses only the canonical area dropdown',()=>{const html=ren
 test('route management is an admin section, not a salesman screen',()=>{const admin=render('admin',{adminSection:'route-management'});assert.match(admin,/<h1>Route Management/);assert.match(admin,/Add route/);const salesman=render('salesman',{adminSection:'route-management'});assert.doesNotMatch(salesman,/Add route|<h1>Route Management/);});
 
 test('creator names remain on ledger entries while DSR opens at its date-first step',()=>{const account=render('admin',{selected:'shop'});assert.match(account,/By Tajammul/);assert.doesNotMatch(account,/Submitted by Salesman/);const review=render('admin',{tab:'verifications'});assert.match(review,/Choose date/);assert.match(review,/Step 1 of 4/);assert.doesNotMatch(review,/dsr-entry-card/);assert.doesNotMatch(review,/Submitted by Salesman/);});
-test('ZIC salesperson sees pending verification notices and no admin contact, adjustment or create controls',()=>{const html=render('zic-salesperson',{selected:'shop',action:'sale'});assert.match(html,/Step 1 of/);assert.doesNotMatch(html,/>Edit contact<|aria-label="Adjust balance"|New retailer|Open admin menu/);});
+test('ZIC salesperson sees pending verification notices and retailer creation without adjustment controls',()=>{const html=render('zic-salesperson',{selected:'shop',action:'sale'});assert.match(html,/Step 1 of/);assert.match(html,/New retailer/);assert.doesNotMatch(html,/aria-label="Adjust balance"|Open admin menu/);});
 
 test('account activity lists named staff only in the admin section',()=>{const admin=render('admin',{adminSection:'account-activity'});assert.match(admin,/<h1>Account activity/);assert.match(admin,/Tajammul/);assert.match(admin,/Hassan/);assert.match(admin,/Tariq/);assert.match(admin,/Last online/);for(const role of ['salesman','zic-salesperson'])assert.doesNotMatch(render(role,{adminSection:'account-activity'}),/<h1>Account activity|Last confirmed app connection/);});
 
@@ -73,7 +73,7 @@ test('sale, recovery and combined receipts choose their document and expose imag
 });
 
 test('only admins can set a retailer start date',()=>{
- assert.doesNotMatch(render('accountant',{addingRetailer:true}),/aria-label="New retailer"/);
+ for(const role of ["accountant","salesman","zic-salesperson"]){const html=render(role,{addingRetailer:true});assert.match(html,/Zero opening balance/);assert.doesNotMatch(html,/Retailer start date|balance-toggle/);assert.doesNotMatch(render(role,{adminMenuOpen:true}),/Contact approvals/);}assert.match(render("admin",{adminMenuOpen:true}),/Contact approvals/);
  for(const role of ['admin']){
   const html=render(role,{addingRetailer:true});
   assert.match(html,/aria-label="New retailer"/);
@@ -124,3 +124,22 @@ test('customer accounts keep opening setup behind header actions and show the re
 test('Settings groups device and activity tools while preserving every role restriction',()=>{for(const role of ['admin','accountant','salesman','zic-salesperson']){const menu=render(role,{adminMenuOpen:true});assert.match(menu,/>Settings</);assert.doesNotMatch(menu,/>Account activity<|>Print Activity<|>Printer Settings<|>Route Management</);const settings=render(role,{adminSection:'settings'});assert.match(settings,/<h1>Settings/);assert.match(settings,/>Printer Settings</);if(role==='admin')assert.match(settings,/>Account activity</);else assert.doesNotMatch(settings,/>Account activity</);if(role==='admin'||role==='accountant'){assert.match(settings,/>Print Activity</);assert.match(settings,/>Route Management</);}else assert.doesNotMatch(settings,/>Print Activity<|>Route Management</);}});
 
 test('expense day totals exclude cancellations, keep pending separate and stay compact in DSR',()=>{render('admin');const common={date:'2026-12-06',categoryId:'food',categoryName:'Food',account:'cash',description:'Fixture expense',createdAt:'now',createdBy:'fixture-user',createdName:'Muhammad',origin:'dsr'},data={expenses:[{...common,id:'a',amount:2000,status:'approved'},{...common,id:'b',amount:3000,status:'pending'},{...common,id:'c',amount:99900,status:'cancelled'}],categories:[{id:'food',name:'Food',active:true}],loaded:true,ready:true,error:'',retry:()=>{}};const html=renderToStaticMarkup(React.createElement(ExpensePanel,{date:common.date,data})),summary=html.split('class="expense-overview"')[1].split('class="expense-section-toolbar"')[0];assert.match(summary,/Total recorded/);assert.match(summary,/> 50</);assert.match(summary,/Approved/);assert.match(summary,/Pending/);assert.doesNotMatch(summary,/999/);assert.match(html,/expense-status-filters/);const compact=renderToStaticMarkup(React.createElement(ExpensePanel,{date:common.date,data,origin:'dsr'}));assert.doesNotMatch(compact,/expense-overview|Search expenses|expense-status-filters/);assert.match(compact,/Verify expense/);});
+
+test('staff see pending details inline and only admins get the contact queue',()=>{
+ for(const role of ['salesman','zic-salesperson','accountant','admin']){
+  const html=render(role,{selected:'shop',action:'contact'});
+  assert.match(html,/aria-label="Contact details"/);
+  assert.match(html,/contact-verified">Fixture shop/);
+  const state=globalThis.__tagLayout;
+  state.screen={selected:'shop'};
+  state.retailer.contactReview={kind:'edit',author:'Hassan',uid:'fixture-user',body:JSON.stringify({base:JSON.stringify(['Fixture shop','',[],'']),patch:{name:'Updated shop',contacts:[{phone:'03001234567',name:'Ali'}],location:'Main road'}})};
+  const preview=renderToStaticMarkup(React.createElement(Home));
+  assert.match(preview,/contact-waiting">Updated shop/);
+  assert.match(preview,/tel:03001234567/);
+  assert.match(preview,/contact-waiting">Main road/);
+  state.screen={adminSection:'contact-approvals'};
+  const queue=renderToStaticMarkup(React.createElement(Home));
+  if(role==='admin'){assert.match(queue,/Retailer update · Hassan/);assert.match(queue,/<del>Fixture shop<\/del><strong>Updated shop/);}
+  else assert.doesNotMatch(queue,/Retailer update · Hassan/);
+ }
+});

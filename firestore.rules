@@ -796,7 +796,7 @@ service cloud.firestore {
     && customerOpeningFields(after,uid,name,time);
   }
   function manualAccountFields(data,uid,name,time) {
-   return data.source == 'manual' && data.keys().hasOnly(['accountType','tagIds','contacts','name','area','phone','location','notes','asOf','opening','source','customerOpening','ledgerUpdatedAt'])
+   return data.source == 'manual' && data.keys().hasOnly(['contactReview','accountType','tagIds','contacts','name','area','phone','location','notes','asOf','opening','source','customerOpening','ledgerUpdatedAt'])
     && (!('accountType' in data)
      ? !('customerOpening' in data) && !('ledgerUpdatedAt' in data)
      : data.accountType == 'customer' && (data.opening == [0,0,0,0]
@@ -821,13 +821,24 @@ service cloud.firestore {
      && after.mergedIntoBy == uid && after.mergedIntoAt == time;
   }
   function retailerMasterFields(before,after,time) {
-   return after.diff(before).affectedKeys().hasOnly(['tagIds','contacts','name','phone','location','area','notes','balanceVerified','ledgerUpdatedAt'])
+   return after.diff(before).affectedKeys().hasOnly(['contactReview','tagIds','contacts','name','phone','location','area','notes','balanceVerified','ledgerUpdatedAt'])
       && before.get('deletedAt',null) == null
       && (!after.diff(before).affectedKeys().hasAny(['ledgerUpdatedAt']) || after.ledgerUpdatedAt == time)
       && after.name.matches('^[\\s\\S]{1,200}$')
       && validTagIds(after) && validContacts(after)
       && after.phone is string && after.location is string && after.area is string
       && after.get('notes','') is string && after.get('notes','').size() <= 20000 && after.get('balanceVerified',false) is bool;
+  }
+  function contactRequest(data,kind) {
+   let r=data.contactReview;
+   return r.keys().hasOnly(['uid','author','time','kind','body']) && r.uid == request.auth.uid
+    && r.author == currentRecorderName() && r.time == request.time && r.kind == kind && r.body is string && r.body.size() <= 60000;
+  }
+  function proposeContact(commercial) {
+   return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['contactReview'])
+    && resource.data.get('contactReview',null) == null
+    && (commercial ? administrator() : member(false))
+    && contactRequest(request.resource.data,'edit');
   }
   match /retailers/{id} {
    allow create: if accountActivityOwner() && manualAccountFields(request.resource.data,request.auth.uid,('customerOpening' in request.resource.data)?currentRecorderName():'',request.time);
@@ -856,6 +867,11 @@ service cloud.firestore {
        || (resource.data.get('deletedAt',null) != null && !('deletedAt' in request.resource.data) && !('deletedBy' in request.resource.data))))
      || retailerMasterFields(resource.data,request.resource.data,request.time)
     ));
+   allow create: if member(false) && request.resource.data.opening == [0,0,0,0]
+    && !request.resource.data.keys().hasAny(['accountType','tagIds'])
+    && contactRequest(request.resource.data,'new') && manualAccountFields(request.resource.data,request.auth.uid,'',request.time);
+   allow update: if resource.data.get('deletedAt',null) == null && !('mergedInto' in resource.data)
+    && proposeContact(resource.data.get('accountType','') == 'customer');
   }
   function inventoryName(value) { return value.matches('^[\\s\\S]{1,200}$'); }
   function inventoryCategoryValid(id) { return id is string && (id == '' || exists(pathInventoryCategories(id))); }
@@ -1391,11 +1407,12 @@ service cloud.firestore {
     && entry.amount == data.openingBalancePaisa && entry.date == data.openingDate && entry.balanceAfter == data.balancePaisa && entry.createdAt == time;
   }
   function vendorMetadataFields(before,after) {
-   return after.diff(before).affectedKeys().hasOnly(['name','phone','contacts','deleted','version','updatedBy','updatedAt'])
+   return after.diff(before).affectedKeys().hasOnly(['contactReview','name','phone','contacts','deleted','version','updatedBy','updatedAt'])
       && validContacts(after) && after.name is string && after.name.size() > 0
       && (!after.deleted || before.balancePaisa == 0);
   }
   match /vendors/{id} {
+   allow update: if !resource.data.get('deleted',false) && proposeContact(true);
    function vendorOpeningValid(documentId,beforeBalance) {
     let data=request.resource.data;
     let entry=getAfter(pathVendorEntries(data.openingEntryId)).data;
@@ -2097,6 +2114,17 @@ service cloud.firestore {
   match /ledgerArchives/{id} {
    allow read: if (member(false)) && testRunActive();
   }
+  function contactRequest(data,kind) {
+   let r=data.contactReview;
+   return r.keys().hasOnly(['uid','author','time','kind','body']) && r.uid == request.auth.uid
+    && r.author == currentRecorderName() && r.time == request.time && r.kind == kind && r.body is string && r.body.size() <= 60000;
+  }
+  function proposeContact(commercial) {
+   return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['contactReview'])
+    && resource.data.get('contactReview',null) == null
+    && (commercial ? administrator() : member(false))
+    && contactRequest(request.resource.data,'edit');
+  }
   match /retailers/{id} {
    allow create: if (accountActivityOwner() && manualAccountFields(request.resource.data,request.auth.uid,('customerOpening' in request.resource.data)?currentRecorderName():'',request.time)) && testRunActive();
    // A merge is one atomic transaction: a new zero-opening account plus
@@ -2124,6 +2152,11 @@ service cloud.firestore {
        || (resource.data.get('deletedAt',null) != null && !('deletedAt' in request.resource.data) && !('deletedBy' in request.resource.data))))
      || retailerMasterFields(resource.data,request.resource.data,request.time)
     ))) && testRunActive();
+   allow create: if (member(false) && request.resource.data.opening == [0,0,0,0]
+    && !request.resource.data.keys().hasAny(['accountType','tagIds'])
+    && contactRequest(request.resource.data,'new') && manualAccountFields(request.resource.data,request.auth.uid,'',request.time)) && testRunActive();
+   allow update: if (resource.data.get('deletedAt',null) == null && !('mergedInto' in resource.data)
+    && proposeContact(resource.data.get('accountType','') == 'customer')) && testRunActive();
   }
   function inventoryCategoryValid(id) { return id is string && (id == '' || exists(pathInventoryCategories(id))); }
   function validInventory(data) { return inventoryFieldsBase(data) && exists(pathInventoryBrands(data.brandId)) && inventoryCategoryValid(data.categoryId) && data.updatedAt == request.time && data.updatedBy == request.auth.uid; }
@@ -2408,6 +2441,7 @@ service cloud.firestore {
     )) && tradeFields(request.resource.data,id)) && testRunActive();
   }
   match /vendors/{id} {
+   allow update: if (!resource.data.get('deleted',false) && proposeContact(true)) && testRunActive();
    function vendorOpeningValid(documentId,beforeBalance) {
     let data=request.resource.data;
     let entry=getAfter(pathVendorEntries(data.openingEntryId)).data;

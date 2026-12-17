@@ -18,13 +18,13 @@ const project='demo-recovery',root=`http://127.0.0.1:18080/v1/projects/${project
 const accountsPromise=seedLocalAccounts();const apps:FirebaseApp[]=[],cleanup=new Set<string>();
 setLogLevel('silent');
 async function owner(path:string,method='GET',body?:unknown){const r=await fetch(root+path,{method,headers:{'Content-Type':'application/json',Authorization:'Bearer owner'},...(body?{body:JSON.stringify(body)}:{})});if(!r.ok)throw Error('Local fixture request failed: '+r.status+' '+await r.text());return r.status===204?null:r.json();}
-async function client(role:'admin'|'salesman'){
+async function client<T extends 'admin'|'salesman'|'accountant'|'zic-salesperson'>(role:T){
  const accounts=await accountsPromise;
  const account=accounts.find((value:{role:string})=>value.role===role)!;
  const app=initializeApp({projectId:project,apiKey:'demo-recovery-api-key',authDomain:'demo-recovery.firebaseapp.com'},'merge-test-'+randomUUID());apps.push(app);
  const auth=initializeAuth(app,{persistence:inMemoryPersistence});connectAuthEmulator(auth,'http://127.0.0.1:19099',{disableWarnings:true});
  const db=initializeFirestore(app,{localCache:memoryLocalCache(),experimentalForceLongPolling:true});connectFirestoreEmulator(db,'127.0.0.1',18080);
- await signInWithEmailAndPassword(auth,account.email,account.password);return {db,uid:auth.currentUser!.uid,role};
+ await signInWithEmailAndPassword(auth,account.email,account.password);return {db,uid:auth.currentUser!.uid,role,name:account.name};
 }
 async function sources(count=2):Promise<Retailer[]>{
  const records=Array.from({length:count},(_,i)=>({id:'merge-test-'+randomUUID(),name:'Merge test shop '+i,area:'Aabpara',phone:'',location:'',notes:'Original note '+i,opening:[0,0,0,(i+1)*10000],asOf:'2026-10-20',source:'manual' as const}));
@@ -91,7 +91,7 @@ test('both roles record and correct cash sales without changing outstanding bala
  const changed=correctedEntry(cash,{amount:3000,date:cash.date,note:'Corrected receipt',goodsDelivered:'2 cartons'},new Date().toISOString());const edits=writeBatch(c.db);edits.update(doc(c.db,'entries',id),{amount:changed.amount,date:changed.date,note:changed.note,goodsDelivered:changed.goodsDelivered,updatedAt:changed.updatedAt,updatedBy:c.uid,revisions:changed.revisions});edits.update(doc(c.db,'retailers',record.id),{ledgerUpdatedAt:serverTimestamp()});await edits.commit();assert.deepEqual(ledger(record,[changed]),ledger(record,[]));assert.equal((await getDocFromServer(doc(c.db,'entries',id))).data()?.revisions[0].amount,2500);
  await assert.rejects(updateDoc(doc(c.db,'entries',id),{type:'sale'}),(e:{code:string})=>e.code==='permission-denied');
  for(const amount of [0,-100]){const invalidId='merge-entry-'+randomUUID();cleanup.add('/entries/'+invalidId);const invalid=writeBatch(c.db);invalid.set(doc(c.db,'entries',invalidId),{...data,amount});invalid.update(doc(c.db,'retailers',record.id),{ledgerUpdatedAt:serverTimestamp()});await assert.rejects(invalid.commit(),(e:{code:string})=>e.code==='permission-denied');}}});
-test('a cash sale queued offline synchronizes as a single balance-neutral record',async()=>{const c=await client('salesman'),[record]=await sources(1);await getDocFromServer(doc(c.db,'retailers',record.id));await disableNetwork(c.db);const id='merge-entry-'+randomUUID();cleanup.add('/entries/'+id);const cash:Entry={id,retailerId:record.id,type:'cash-sale',amount:5000,date:today(),dueDate:'',note:'Offline cash sale',createdAt:new Date().toISOString(),createdBy:c.uid,createdRole:c.role,status:c.role==='admin'?'approved':'pending'};const {id:_id,...data}=cash;const batch=writeBatch(c.db);batch.set(doc(c.db,'entries',id),data);batch.update(doc(c.db,'retailers',record.id),{ledgerUpdatedAt:serverTimestamp()});const saving=batch.commit();await enableNetwork(c.db);await saving;assert.equal((await getDocFromServer(doc(c.db,'entries',id))).data()?.type,'cash-sale');assert.deepEqual(ledger(record,[cash]),ledger(record,[]));});
+test('a cash sale queued offline synchronizes as a single balance-neutral record',async()=>{const c=await client('salesman'),[record]=await sources(1);await getDocFromServer(doc(c.db,'retailers',record.id));await disableNetwork(c.db);const id='merge-entry-'+randomUUID();cleanup.add('/entries/'+id);const cash:Entry={id,retailerId:record.id,type:'cash-sale',amount:5000,date:today(),dueDate:'',note:'Offline cash sale',createdAt:new Date().toISOString(),createdBy:c.uid,createdRole:c.role,status:'pending'};const {id:_id,...data}=cash;const batch=writeBatch(c.db);batch.set(doc(c.db,'entries',id),data);batch.update(doc(c.db,'retailers',record.id),{ledgerUpdatedAt:serverTimestamp()});const saving=batch.commit();await enableNetwork(c.db);await saving;assert.equal((await getDocFromServer(doc(c.db,'entries',id))).data()?.type,'cash-sale');assert.deepEqual(ledger(record,[cash]),ledger(record,[]));});
 
 async function proposal(c:Awaited<ReturnType<typeof client>>,retailerId:string,type:Entry['type']='recovery',changes:Partial<Entry>={}){const entry=submission({id:'merge-entry-'+randomUUID(),retailerId,type,amount:type==='note-change'?0:2000,date:today(),dueDate:'',note:'Proposed change',createdAt:new Date().toISOString(),...changes},c.role,c.uid);cleanup.add('/entries/'+entry.id);const {id,...data}=entry;const batch=writeBatch(c.db);batch.set(doc(c.db,'entries',id),data);batch.update(doc(c.db,'retailers',retailerId),{ledgerUpdatedAt:serverTimestamp()});await batch.commit();return entry;}
 async function savedEntry(c:Awaited<ReturnType<typeof client>>,id:string){return {...(await getDocFromServer(doc(c.db,'entries',id))).data(),id} as Entry;}
@@ -122,3 +122,40 @@ test('merge source actors and timestamps cannot be forged after validation is sp
 
 test('salesman edits their pending recoveries and sales but cannot edit after admin approval',async()=>{const admin=await client('admin'),sales=await client('salesman'),[record]=await sources(1);for(const type of ['recovery','sale','cash-sale'] as const){const pending=await proposal(sales,record.id,type);async function correct(original:Entry,amount:number){const changed=correctedEntry(original,{amount,date:original.date,note:'Corrected before review'},new Date().toISOString());const batch=writeBatch(sales.db);batch.update(doc(sales.db,'entries',original.id),{amount:changed.amount,date:changed.date,note:changed.note,updatedAt:changed.updatedAt,updatedBy:sales.uid,revisions:changed.revisions});batch.update(doc(sales.db,'retailers',record.id),{ledgerUpdatedAt:serverTimestamp()});return batch.commit();}await correct(pending,3000);const edited=await savedEntry(admin,pending.id);assert.equal(edited.amount,3000);assert.equal(edited.status,'pending');await reviewEntry(admin.db,admin.uid,edited,'approved');await assert.rejects(correct(await savedEntry(sales,pending.id),4000),(e:{code:string})=>e.code==='permission-denied');assert.equal((await savedEntry(admin,pending.id)).amount,3000);}});
 test('adjustment creation and correction are admin-only, including legacy pending salesman adjustments',async()=>{const admin=await client('admin'),sales=await client('salesman'),[record]=await sources(1);for(const amount of [2000,-2000]){const id='merge-entry-'+randomUUID();cleanup.add('/entries/'+id);const batch=writeBatch(sales.db);batch.set(doc(sales.db,'entries',id),{retailerId:record.id,type:'adjustment',amount,note:'Forbidden adjustment',date:today(),dueDate:'',createdAt:new Date().toISOString(),createdBy:sales.uid,createdRole:'salesman',status:'pending'});batch.update(doc(sales.db,'retailers',record.id),{ledgerUpdatedAt:serverTimestamp()});await assert.rejects(batch.commit(),(e:{code:string})=>e.code==='permission-denied');}const allowed=await proposal(admin,record.id,'adjustment');assert.equal((await savedEntry(sales,allowed.id)).status,'approved');const id='merge-entry-'+randomUUID();cleanup.add('/entries/'+id);const legacy={retailerId:record.id,type:'adjustment',amount:2000,note:'Before policy change',date:today(),dueDate:'',createdAt:new Date().toISOString(),createdBy:sales.uid,createdRole:'salesman',status:'pending'};await owner(':commit','POST',{writes:[{update:{name:`projects/${project}/databases/(default)/documents/entries/${id}`,fields:fields(legacy)}}]});const before={...legacy,id} as Entry;const changed=correctedEntry(before,{amount:3000,date:before.date,note:'Forbidden correction'},new Date().toISOString());const batch=writeBatch(sales.db);batch.update(doc(sales.db,'entries',id),{amount:changed.amount,date:changed.date,note:changed.note,updatedAt:changed.updatedAt,updatedBy:sales.uid,revisions:changed.revisions});batch.update(doc(sales.db,'retailers',record.id),{ledgerUpdatedAt:serverTimestamp()});await assert.rejects(batch.commit(),(e:{code:string})=>e.code==='permission-denied');await reviewEntry(admin.db,admin.uid,before,'approved');assert.equal((await savedEntry(sales,id)).status,'approved');});
+
+import {contactRequest,decideContact,displayContact} from '../lib/contact-review';
+test('contact approvals keep financial access and reviews independent',async()=>{
+ const admin=await client('admin'),sales=await client('salesman'),accountant=await client('accountant'),rep=await client('zic-salesperson');
+ const data={name:'Example Auto',source:'manual',area:'',notes:'',phone:'',location:'',contacts:[],asOf:today(),opening:[0,0,0,0]};
+ for(const staff of [sales,rep,accountant]){
+  const ref=doc(collection(staff.db,'retailers'));cleanup.add('/retailers/'+ref.id);
+  const contactReview=contactRequest(staff);
+  await assert.rejects(setDoc(ref,{...data,contactReview,opening:[100,0,0,0]}));
+  await assert.rejects(setDoc(ref,{...data,contactReview,accountType:'customer'}));
+  await setDoc(ref,{...data,contactReview});
+  const original=await target(admin.db,ref.id);
+  await assert.rejects(updateDoc(ref,{contactReview:null}));
+  await assert.rejects(updateDoc(ref,{name:'Direct'}));
+  if(staff===sales)assert.equal((await addEntry(sales,ref.id)).status,'pending');
+  await decideContact(admin.db,admin.uid,original,true);
+  await updateDoc(ref,{contactReview:contactRequest(staff,original,{notes:'New note'})});
+  const pending=await target(admin.db,ref.id);
+  assert.equal(pending.notes,'');assert.equal(displayContact(pending).notes,'New note');
+  await assert.rejects(updateDoc(ref,{contactReview:contactRequest(staff,original,{notes:'Replace'})}));
+  await decideContact(admin.db,admin.uid,pending,true);
+  assert.equal((await target(admin.db,ref.id)).notes,'New note');
+  await assert.rejects(decideContact(admin.db,admin.uid,pending,true));
+ }
+ for(const table of ['retailers','vendors']){
+  const ref=doc(collection(admin.db,table));cleanup.add('/'+table+'/'+ref.id);
+  const party=table==='vendors'?{name:'Vendor',phone:'',contacts:[],balancePaisa:0,deleted:false,version:1,updatedBy:admin.uid,updatedAt:serverTimestamp()}:{...data,accountType:'customer'};
+  await setDoc(ref,party);
+  const current={...party,id:ref.id} as Retailer;
+  for(const actor of [sales,rep,accountant]){
+   const write=updateDoc(doc(actor.db,table,ref.id),{contactReview:contactRequest(actor,current,{name:'Revised',contacts:[{name:'',phone:'123'}]})});
+   if(actor===accountant)await write;else await assert.rejects(write);
+  }
+  await decideContact(admin.db,admin.uid,{...(await getDocFromServer(ref)).data(),id:ref.id} as Retailer,true);
+  assert.equal((await getDocFromServer(ref)).data()?.phone,'123');
+ }
+});

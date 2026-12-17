@@ -82,3 +82,9 @@ Starting 17 December 2026 (Karachi), new receivable and payable adjustments requ
 In Analytics → Targets, record supplier-confirmed credit in the quarterly agreement. Full recognition uses the deadline. The three-month option uses the first two calendar month ends and the deadline, with the last share absorbing any remaining paisa. Estimates, redemption and prior claims do not create a second gain. Use balance only when adjusting a vendor for a credit already recognized in Targets.
 
 Archived retailers retain their ledgers separately. Their transactions leave recalculated business reports, including channel, volume, salesperson, credit and new DSR reports. Posted bank movements and previously approved PDF snapshots retain their audit history. Archiving asks whether to charge the positive confirmed receivable to Oil and Company as a loss on the archive date. The choice commits with the archive after a version check. Restoration brings the account back and removes that archive loss from recalculated results. Resolve pending postings before archiving.
+
+## Contact approvals
+
+The admin menu collects new retailers, retailer contact and notes changes, and accountant customer and vendor edits. Staff can create zero-opening retailers and post sales immediately. The existing financial approval process runs independently. Admin edits are direct. Staff can submit one pending request per account at a time.
+
+The account document carries a temporary `contactReview` field. The app displays pending details in red and reads approved data for financial reports. New shops use the same ID through review. An admin transaction checks the submitted version and applies only validated contact fields, or dismisses an edit. Existing note entries retain their original review path. New note requests create no DSR entry.

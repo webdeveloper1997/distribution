@@ -282,3 +282,13 @@
 .approval-list article {display:grid;gap:6px;background:white;border:1px solid #dce5e2;border-left:4px solid currentColor;border-radius:14px;padding:16px;overflow-wrap:anywhere}
 .approval-list footer {display:flex;gap:12px;margin-top:8px}
 .approval-list footer button {flex:1;min-height:44px}
+
+.contact-waiting,.contact-waiting a,.contact-waiting small,.contact-waiting span,.contact-waiting strong{color:#bf273b!important}
+.contact-verified,.contact-verified a,.contact-verified small,.contact-verified span,.contact-verified strong{color:#08764e!important}
+.contact-queue{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,325px),1fr));gap:16px;align-items:start}
+.contact-queue article{background:white;padding:20px;border:1px solid #dae3ec;border-radius:18px;overflow-wrap:anywhere}
+.contact-queue article div{padding:12px 0;border-top:1px solid #e6edf4}
+.contact-queue small,.contact-queue del{color:#546879;display:block;margin-bottom:5px}
+.contact-queue strong,.contact-queue del{white-space:pre-wrap}
+.contact-queue strong{color:#bf273b}
+.contact-queue footer{display:flex;gap:10px;margin-top:12px}
