@@ -1,30 +1,28 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
 
-import {collection,limit,onSnapshot,orderBy,query,where} from '@/lib/firestore';
+import {collection,onSnapshot} from '@/lib/firestore';
 import {db} from '@/lib/firebase';
 import {money} from '@/lib/ledger';
 import {answerDSRCash,type DSRCashRequest} from '@/lib/dsr-cash-requests';
 import CashHandoverCard from './cash-handover-card';
+import {handoverTime} from '@/lib/handover-order';
 import {useAccount} from './auth-gate';
 import {useTagDialog} from './tag-chooser';
 
-export default function DSRCashInbox(){
- const {profile,offline}=useAccount();
- const [rows,setRows]=useState<DSRCashRequest[]>([]),[recent,setRecent]=useState<DSRCashRequest[]>([]),[ready,setReady]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+export function useDSRCashCards(enabled:boolean){
+ const {scope,profile,offline}=useAccount();
+ const [rows,setRows]=useState<DSRCashRequest[]>([]),[ready,setReady]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [selected,setSelected]=useState<{row:DSRCashRequest;approve:boolean}|null>(null),[busy,setBusy]=useState(false),[attempt,setAttempt]=useState(0);
  const saving=useRef(false);
  useEffect(()=>{
-  setReady(false);
-  const pending=onSnapshot(query(collection(db,'dsrCashRequests'),where('status','in',['pending','not-received'])),{includeMetadataChanges:true},snapshot=>{
+  setRows([]);setReady(false);setError('');
+  if(!enabled)return;
+  return onSnapshot(collection(db,'dsrCashRequests'),{includeMetadataChanges:true},snapshot=>{
    setReady(!snapshot.metadata.fromCache&&!snapshot.metadata.hasPendingWrites);
-   setRows(snapshot.docs.map(d=>({...d.data(),id:d.id}) as DSRCashRequest).sort((a,b)=>b.date.localeCompare(a.date)));
-  },()=>setError('Could not load DSR cash requests.'));
-  const history=onSnapshot(query(collection(db,'dsrCashRequests'),orderBy('approvedAt','desc'),limit(20)),snapshot=>{
-   setRecent(snapshot.docs.map(d=>({...d.data(),id:d.id}) as DSRCashRequest).filter(row=>row.status==='received').slice(0,5));
-  },()=>setRecent([]));
-  return()=>{pending();history();};
- },[profile.uid,attempt]);
+   setRows(snapshot.docs.map(d=>({...d.data(),id:d.id}) as DSRCashRequest).filter(row=>row.status!=='superseded'));
+  },()=>{setReady(false);setError('Could not load DSR cash requests.');});
+ },[scope,enabled,attempt]);
  async function answer(received:boolean){
   if(!selected||saving.current||offline||!ready)return;
   saving.current=true;setBusy(true);setError('');setNotice('');
@@ -35,31 +33,25 @@ export default function DSRCashInbox(){
   }catch(reason){setError((reason as Error).message);}
   finally{saving.current=false;setBusy(false);}
  }
- const byDate=new Map<string,DSRCashRequest[]>();
- for(const row of rows)byDate.set(row.date,[...(byDate.get(row.date)??[]),row]);
- return <section aria-label="DSR cash receipts">
+ const cards=rows.map(row=>{
+  const received=row.status==='received';
+  return {id:'dsr-'+row.id,date:row.date,time:row.approvedAt,card:<CashHandoverCard name={row.staffName} amount={row.amount}
+   context={row.date+' · Cash handover'} tone={received?'received':'pending'}
+   status={received?'Received':row.status==='not-received'?'Not received yet':'Awaiting receipt'}
+   details={<><p className="staff-transfer-proof">Recorded {handoverTime(row.approvedAt)}</p>{received&&<p className="staff-transfer-proof">Received by {row.receivedName??'Admin'} · {handoverTime(row.receivedAt)}</p>}</>}
+   actions={!received&&<>
+    <button className="primary small" disabled={!ready||offline} onClick={()=>{setError('');setSelected({row,approve:true});}}>Approve</button>
+    {row.status==='pending'&&<button className="secondary small" disabled={!ready||offline} onClick={()=>{setError('');setSelected({row,approve:false});}}>Reject</button>}
+   </>}/>};
+ });
+ return {cards,feedback:<>
   {!selected&&error&&<p className="alert" role="alert">{error} <button className="text-button" onClick={()=>{setError('');setAttempt(n=>n+1);}}>Retry</button></p>}
   {notice&&<p className="inventory-save-notice" role="status">{notice}</p>}
-  {!!rows.length&&<div className="staff-transfer-list">
-   <h2>Cash verified in DSR</h2>
-   {[...byDate].map(([date,items])=><section key={date} aria-label={'DSR '+date}>
-    <div className="dsr-cash-inbox-date"><strong>{date}</strong><b>PKR {money(items.reduce((sum,row)=>sum+row.amount,0))}</b></div>
-    <div className="staff-transfer-list">{items.map(row=><CashHandoverCard key={row.id} name={row.staffName}
-     context={'DSR '+row.date+' · Verified by '+row.approvedName} amount={row.amount}
-     status={row.status==='not-received'?'Not received yet':'Awaiting receipt'} actions={<>
-      <button className="primary small" disabled={!ready||offline} onClick={()=>{setError('');setSelected({row,approve:true});}}>Approve</button>
-      {row.status==='pending'&&<button className="secondary small" disabled={!ready||offline} onClick={()=>{setError('');setSelected({row,approve:false});}}>Reject</button>}
-     </>}/>)}</div>
-   </section>)}
-  </div>}
-  {!!recent.length&&<section className="staff-transfer-list" aria-label="Recent DSR cash receipts">
-   <h2>Recent DSR cash receipts</h2>
-   {recent.map(row=><CashHandoverCard key={row.id} name={row.staffName} amount={row.amount} context={'DSR '+row.date+' · Received by '+(row.receivedName??'Admin')} tone="received" status="Received"/>)}
-  </section>}
   {selected&&<ReceiptDialog row={selected.row} approve={selected.approve} busy={busy} disabled={!ready||offline} error={error}
    onClose={()=>{if(!saving.current){setError('');setSelected(null);}}} onAnswer={answer}/>}
- </section>;
+ </>};
 }
+
 function ReceiptDialog({row,approve,busy,disabled,error,onClose,onAnswer}:{row:DSRCashRequest;approve:boolean;busy:boolean;disabled:boolean;error:string;onClose:()=>void;onAnswer:(answer:boolean)=>Promise<void>}){
  const panel=useRef<HTMLElement>(null);
  useTagDialog(panel,onClose);

@@ -11,6 +11,7 @@ import {isLegacyStaffCash} from '@/lib/staff-cash-effects';
 import type {Expense,StaffCash} from '@/lib/expenses';
 import {useStaffDirectory} from '@/lib/use-staff-directory';
 import CashHandoverCard from './cash-handover-card';
+import {handoverDate,handoverTime} from '@/lib/handover-order';
 import {useAccount} from './auth-gate';
 
 const destinations=CASH_ACCOUNTS.filter(a=>a.id==='muhammad-easypaisa'||a.id.startsWith('albaraka'));
@@ -89,20 +90,19 @@ export default function MyWallet({entries}:{entries:Entry[]}){
  </section>;
 }
 
-export function WalletDepositInbox(){
+export function useWalletDepositCards(){
  const {scope,profile}=useAccount();
  const staff=useStaffDirectory(scope);
  const [rows,setRows]=useState<WalletRecoveryDeposit[]>([]);
  const [busy,setBusy]=useState(''),[error,setError]=useState('');
  useEffect(()=>{
+  setRows([]);setError('');
   if(profile.role!=='admin')return;
-  return onSnapshot(collection(db,'walletRecoveryDeposits'),s=>setRows(s.docs.flatMap(d=>d.data().confirmedAt||d.data().rejectedAt?[]:[{...d.data(),id:d.id} as WalletRecoveryDeposit])),()=>setError('Could not load wallet deposits.'));
- },[profile.role]);
- if(profile.role!=='admin'||!rows.length&&!error)return null;
- return <section className="staff-transfer-list" aria-label="Wallet deposits">
-  <h2>Wallet deposits</h2>
-  {error&&<p className="alert" role="alert">{error}</p>}
-  {rows.map(row=><CashHandoverCard key={row.id} name={staff.find(p=>p.uid===row.owner)?.name??'Staff'} amount={row.amount} context={cashAccountName(row.account)} status="Awaiting deposit confirmation" details={<form onSubmit={async e=>{
+  return onSnapshot(collection(db,'walletRecoveryDeposits'),s=>setRows(s.docs.map(d=>({...d.data(),id:d.id} as WalletRecoveryDeposit))),()=>setError('Could not load wallet deposits.'));
+ },[scope,profile.role]);
+ const cards=rows.map(row=>({id:'wallet-'+row.id,date:handoverDate(row.requestedAt),time:row.requestedAt,
+  card:<CashHandoverCard name={staff.find(p=>p.uid===row.owner)?.name??'Staff'} amount={row.amount} context={cashAccountName(row.account)+' · '+handoverTime(row.requestedAt)}
+   status={row.confirmedAt?'Received':row.rejectedAt?'Rejected':'Awaiting deposit confirmation'} tone={row.confirmedAt?'received':row.rejectedAt?'cancelled':'pending'} details={!row.confirmedAt&&!row.rejectedAt&&<form onSubmit={async e=>{
     e.preventDefault();if(busy)return;
     const fields=new FormData(e.currentTarget);
     const reject=(e.nativeEvent as SubmitEvent).submitter?.getAttribute('value')==='reject';
@@ -120,6 +120,6 @@ export function WalletDepositInbox(){
     <label>Payment reference<input name="reference" maxLength={100} required/></label>
     <button className="primary" disabled={!!busy}>Confirm receipt</button>
     <button type="submit" className="secondary" value="reject" formNoValidate disabled={!!busy}>Reject transfer</button>
-   </form>}/>) }
- </section>;
+   </form>}/> }));
+ return {cards,feedback:error&&<p className="alert" role="alert">{error}</p>};
 }

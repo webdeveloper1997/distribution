@@ -12,16 +12,13 @@ import {staffTransferQueries} from '@/lib/staff-transfer-queries';
 import {confirmWalletDeposit,writeStaffTransfer} from '@/lib/staff-transfer-writes';
 import {cashTransferRecipient,type StaffTransfer,type TransferInput} from '@/lib/staff-transfers';
 import {CASH_ACCOUNTS} from '@/lib/cash-accounts';
-import {WalletDepositInbox} from './my-wallet';
+import {useWalletDepositCards} from './my-wallet';
 import CashHandoverCard from './cash-handover-card';
-import DSRCashInbox from './dsr-cash-inbox';
+import {useDSRCashCards} from './dsr-cash-inbox';
 import {useAccount} from './auth-gate';
+import {handoverTime as time,newestHandoverFirst} from '@/lib/handover-order';
 import {useTagDialog} from './tag-chooser';
 const failure=(e:unknown)=>e instanceof Error?e.message:'Could not update this handover.';
-function time(value:unknown){
- const milliseconds=typeof value==='string'?Date.parse(value):value&&typeof value==='object'&&'seconds' in value?Number(value.seconds)*1000:NaN;
- return Number.isFinite(milliseconds)?new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Karachi',dateStyle:'medium',timeStyle:'short'}).format(new Date(milliseconds)):'Syncing time…';
-}
 function useTransfers(){
  const {scope,profile}=useAccount(),manage=hasAdminPermissions(profile.role);
  const [rows,setRows]=useState<StaffTransfer[]>([]),[count,setCount]=useState(30),[ready,setReady]=useState(false),[loaded,setLoaded]=useState(false),[error,setError]=useState(''),[attempt,setAttempt]=useState(0);
@@ -57,16 +54,10 @@ export default function StaffTransfers(){
  },[scope,profile.uid,profile.role]);
  const available=wallet&&pendingExpenses!==null?wallet.balance+wallet.pending-wallet.handoverReserved-pendingExpenses:0;
  function done(message:string){setEditing(null);setReceiving(null);setCancelling(null);setDeposit(null);setNotice(message);}
- return <section className="staff-transfers-page">
- {hasAdminPermissions(profile.role)&&<DSRCashInbox/>}
- {profile.role==='admin'&&<WalletDepositInbox/>}
- <div className="staff-transfer-toolbar">{profile.role==='zic-salesperson'&&<><div className="staff-transfer-available"><span>Cash to hand over</span><strong className={wallet?.pending||pendingExpenses?'pending-balance':'verified-balance'}>PKR {wallet&&pendingExpenses!==null?money(available):'—'}</strong>{!!wallet?.handoverReserved&&<small>PKR {money(wallet.handoverReserved)} awaiting receipt</small>}</div><button className="primary" disabled={!data.ready||!walletReady||!expensesReady} onClick={()=>{setNotice('');setEditing('new');}}><Plus size={19}/>Hand over cash</button></>}</div>
- {notice&&<p className="inventory-save-notice" role="status"><Check size={17}/>{notice}</p>}
- {data.error&&<p className="alert" role="alert">{data.error}<button className="text-button" onClick={data.retry}>Retry</button></p>}
- {!data.ready&&<p className="quiet">{data.loaded?'Saved handovers · connect to make changes.':'Loading handovers…'}</p>}
- <div className="staff-transfer-list">{data.rows.map(row=>{
+ const dsr=useDSRCashCards(hasAdminPermissions(profile.role)),walletDeposits=useWalletDepositCards();
+ const transferCards=data.rows.map(row=>{
   const canEdit=row.status!=='cancelled'&&!(row.status==='received'&&row.walletAmount)&&(profile.role==='admin'||row.status==='pending'&&row.senderId===profile.uid),canReceive=row.status==='pending'&&row.recipientId===profile.uid&&profile.role===(row.recipientKind==='staff'?'salesman':'accountant');
-  return <CashHandoverCard key={row.id} handoverId={row.id} name={row.senderName+' → '+row.recipientName}
+  return {id:'staff-'+row.id,date:row.date,time:row.createdAt,card:<CashHandoverCard handoverId={row.id} name={row.senderName+' → '+row.recipientName}
    context={row.date+' · '+(row.recipientKind==='cash'?'Cash in hand':row.walletAmount?'Cash and wallet':'Staff cash')}
    amount={row.amount} tone={row.status}
    status={row.status==='pending'?'Awaiting receipt':row.status==='received'?'Received':'Cancelled'}
@@ -76,9 +67,19 @@ export default function StaffTransfers(){
    {row.status==='received'&&row.lastReason&&<p className="staff-transfer-proof">Admin correction by {row.lastActorName} · {row.lastReason}</p>}
    {!!row.walletAmount&&<><dl className="cash-handover-split"><div><dt>Physical cash</dt><dd>Rs {money(row.amount-row.walletAmount)}</dd></div><div><dt>Staff wallet</dt><dd>Rs {money(row.walletAmount)}</dd></div></dl><p className="staff-transfer-proof">{row.status==='received'&&(row.walletDeposit?'Deposited to '+CASH_ACCOUNTS.find(a=>a.id===row.walletDeposit)?.name:row.walletRequestedAccount?'Sent to '+CASH_ACCOUNTS.find(a=>a.id===row.walletRequestedAccount)?.name+' · Awaiting confirmation':'Awaiting company deposit')}</p></>}
    {row.note&&<p className="staff-transfer-note">{row.note}</p>}
-  </>} actions={<> {profile.role==='admin'&&row.status==='received'&&!!row.walletAmount&&!row.walletDeposit&&<button className="primary small" disabled={!data.ready} onClick={()=>setDeposit(row)}>Confirm wallet deposit</button>}{canReceive&&<button className="primary small" disabled={!data.ready} onClick={()=>setReceiving(row)}><ArrowDownLeft size={17}/>{row.walletAmount?'Confirm handover':'Receive cash'}</button>}{canEdit&&<button className="secondary small" disabled={!data.ready} onClick={()=>setEditing(row)}>Edit</button>}{canEdit&&row.status==='pending'&&<button className="text-button" disabled={!data.ready} onClick={()=>setCancelling(row)}>Cancel</button>}<button className="text-button" onClick={()=>setHistory(row)}><History size={16}/>History</button></>}/>;
- })}</div>
- {data.loaded&&!data.rows.length&&<div className="empty"><ArrowLeftRight size={28}/><p>No cash handovers.</p></div>}
+  </>} actions={<> {profile.role==='admin'&&row.status==='received'&&!!row.walletAmount&&!row.walletDeposit&&<button className="primary small" disabled={!data.ready} onClick={()=>setDeposit(row)}>Confirm wallet deposit</button>}{canReceive&&<button className="primary small" disabled={!data.ready} onClick={()=>setReceiving(row)}><ArrowDownLeft size={17}/>{row.walletAmount?'Confirm handover':'Receive cash'}</button>}{canEdit&&<button className="secondary small" disabled={!data.ready} onClick={()=>setEditing(row)}>Edit</button>}{canEdit&&row.status==='pending'&&<button className="text-button" disabled={!data.ready} onClick={()=>setCancelling(row)}>Cancel</button>}<button className="text-button" onClick={()=>setHistory(row)}><History size={16}/>History</button></>}/>};
+ });
+ const cards=[...transferCards,...dsr.cards,...walletDeposits.cards].sort(newestHandoverFirst);
+ return <section className="staff-transfers-page">
+ <div className="staff-transfer-toolbar">{profile.role==='zic-salesperson'&&<><div className="staff-transfer-available"><span>Cash to hand over</span><strong className={wallet?.pending||pendingExpenses?'pending-balance':'verified-balance'}>PKR {wallet&&pendingExpenses!==null?money(available):'—'}</strong>{!!wallet?.handoverReserved&&<small>PKR {money(wallet.handoverReserved)} awaiting receipt</small>}</div><button className="primary" disabled={!data.ready||!walletReady||!expensesReady} onClick={()=>{setNotice('');setEditing('new');}}><Plus size={19}/>Hand over cash</button></>}</div>
+ {notice&&<p className="inventory-save-notice" role="status"><Check size={17}/>{notice}</p>}
+ {data.error&&<p className="alert" role="alert">{data.error}<button className="text-button" onClick={data.retry}>Retry</button></p>}
+ {!data.ready&&<p className="quiet">{data.loaded?'Saved handovers · connect to make changes.':'Loading handovers…'}</p>}
+ {dsr.feedback}{walletDeposits.feedback}
+ <div className="staff-transfer-list" aria-label="Cash handovers">
+  {cards.map(({id,card})=><div key={id}>{card}</div>)}
+ </div>
+ {data.loaded&&!cards.length&&<div className="empty"><ArrowLeftRight size={28}/><p>No cash handovers.</p></div>}
  {data.more&&<button className="secondary full" onClick={data.loadMore}>Show more handovers</button>}
  {editing&&<TransferEditor key={editing==='new'?'new':editing.id} transfer={editing==='new'?null:editing} available={available} recipients={staff.filter(s=>s.active!==false&&s.uid!==profile.uid&&cashTransferRecipient(s.role,s.name))} onClose={()=>setEditing(null)} onSaved={()=>done(editing==='new'?'Cash handover submitted.':'Cash handover updated.')}/>}
  {receiving&&<TransferConfirmation transfer={receiving} receive onClose={()=>setReceiving(null)} onSaved={()=>done('Cash receipt confirmed.')}/>}

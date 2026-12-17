@@ -59,13 +59,13 @@ try{
  console.log('PASS: failed handover sync identifies the source and retry restores the DSR without reloading');
  for(const role of ['admin','accountant']){
   await go('staff-transfers&dsr-cash=yes',role,320);
-  await until("document.querySelector('[aria-label=\"DSR cash receipts\"]')?.textContent.includes('Awaiting receipt')");
+  await until("document.querySelector('[aria-label=\"Cash handovers\"]')?.textContent.includes('Awaiting receipt')");
   const starting=await evaluate("globalThis.__qaStore.cashAccounts.find(a=>a.id==='cash').balance");
   await clickReal('Reject');await clickReal('No, not received');
-  await until("document.querySelector('[aria-label=\"DSR cash receipts\"]')?.textContent.includes('Not received yet')");
+  await until("document.querySelector('[aria-label=\"Cash handovers\"]')?.textContent.includes('Not received yet')");
   assert.equal(await evaluate("globalThis.__qaStore.cashAccounts.find(a=>a.id==='cash').balance"),starting);
   await clickReal('Approve');await clickReal('Yes, received');
-  await until("document.querySelector('[aria-label=\"DSR cash receipts\"]')?.textContent.includes('Cash receipt confirmed')");
+  await until("document.body.textContent.includes('Cash receipt confirmed')");
   assert.equal(await evaluate("globalThis.__qaStore.cashAccounts.find(a=>a.id==='cash').balance"),starting+1800000);
   console.log('PASS:',role,'No preserves cash and Yes posts the fixed total without an amount input');
  }

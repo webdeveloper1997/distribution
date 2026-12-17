@@ -25,3 +25,14 @@ test('a split handover removes digital funds from DSR physical cash without chan
  const [,deposited]=dsrStaffCash(date,[recovery],[],[],[{...transfer,walletDeposit:'muhammad-easypaisa'}]);
  assert.equal(deposited.remaining,1250000);
 });
+
+import {handoverDate,newestHandoverFirst} from '../lib/handover-order';
+test('cash handovers use the business date first and the original time within each day',()=>{
+ const rows=[
+  {id:'old-date',date:'2026-12-16',time:'2026-12-17T20:00:00Z'},
+  {id:'earlier',date:'2026-12-17',time:{seconds:1797500000,nanoseconds:100000}},
+  {id:'latest',date:'2026-12-17',time:{seconds:1797500000,nanoseconds:900000}}
+ ];
+ assert.deepEqual(rows.sort(newestHandoverFirst).map(r=>r.id),['latest','earlier','old-date']);
+ assert.equal(handoverDate('2026-12-16T20:00:00Z'),'2026-12-17');
+});

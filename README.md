@@ -108,3 +108,5 @@ Wallet deposit confirmations require an independently checked amount and payment
 DSR excludes the wallet portion of a received split handover from physical cash. Admins can verify the deposit in DSR’s Online step, and approved PDFs show the transfer separately from retailer collections. My wallet displays physical cash, available wallet funds and their total. Test resets restore fresh staff cash and a pending split-handover example.
 
 Cash handovers display as cards across staff handovers, DSR cash receipts and wallet deposit reviews. Split handovers show the cash and wallet amounts separately.
+
+Cash handovers, DSR cash receipt requests and wallet deposits share one list sorted by business date and recording time.
