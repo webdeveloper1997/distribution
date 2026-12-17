@@ -1756,10 +1756,12 @@ service cloud.firestore {
   match /testWorkspaces/{owner} {
    allow get: if testOwner(owner);
    allow list, delete: if false;
-   allow create: if testOwner(owner) && request.resource.data.keys().hasOnly(['run','ready'])
-    && request.resource.data.run is string && request.resource.data.run.matches('^[A-Za-z0-9_-]{20,80}$') && request.resource.data.ready == false;
-   allow update: if testOwner(owner) && request.resource.data.keys().hasOnly(['run','ready'])
-    && request.resource.data.run is string && request.resource.data.run.matches('^[A-Za-z0-9_-]{20,80}$')
+   function validTestRun() {
+    return testOwner(owner) && request.resource.data.keys().hasOnly(['run','ready'])
+     && request.resource.data.run is string && workspaceKey(request.resource.data.run);
+   }
+   allow create: if validTestRun() && request.resource.data.ready == false;
+   allow update: if validTestRun()
     && ((request.resource.data.run != resource.data.run && request.resource.data.ready == false)
      || (request.resource.data.run == resource.data.run && resource.data.ready == false && request.resource.data.ready == true));
    match /runs/{run} {
@@ -1784,18 +1786,14 @@ service cloud.firestore {
      allow create, update: if get(/databases/$(database)/documents/testWorkspaces/$(owner)).data.ready == false && testRunActive();
      allow delete: if get(/databases/$(database)/documents/testWorkspaces/$(owner)).data.run != run && testOwner(owner);
     }
-    match /staffDirectory/{uid} {
-     allow update: if testRunActive() && uid == request.auth.uid
+    function testRoleChange(uid) {
+     return testRunActive() && uid == request.auth.uid
       && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role','name'])
       && request.resource.data.role in ['admin','accountant','salesman','zic-salesperson']
       && request.resource.data.name in ['Test Admin','Test Accountant','Test Salesperson'];
     }
-    match /users/{uid} {
-     allow update: if testRunActive() && uid == request.auth.uid
-      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role','name'])
-      && request.resource.data.role in ['admin','accountant','salesman','zic-salesperson']
-      && request.resource.data.name in ['Test Admin','Test Accountant','Test Salesperson'];
-    }
+    match /staffDirectory/{uid} { allow update: if testRoleChange(uid); }
+    match /users/{uid} { allow update: if testRoleChange(uid); }
   // Scoped document references.
   function pathApprovalRequests(key) { return /databases/$(database)/documents/testWorkspaces/$(owner)/runs/$(run)/approvalRequests/$(key); }
   function pathCashAccounts(key) { return /databases/$(database)/documents/testWorkspaces/$(owner)/runs/$(run)/cashAccounts/$(key); }
