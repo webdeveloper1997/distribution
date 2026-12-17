@@ -138,6 +138,12 @@ test('contact approvals keep financial access and reviews independent',async()=>
   await assert.rejects(updateDoc(ref,{name:'Direct'}));
   if(staff===sales)assert.equal((await addEntry(sales,ref.id)).status,'pending');
   await decideContact(admin.db,admin.uid,original,true);
+  await updateDoc(ref,{contactReview:contactRequest(staff,original,{name:original.name,contacts:[],location:'',area:'Aabpara'})});
+  const areaRequest=await target(admin.db,ref.id);
+  assert.equal(areaRequest.area,'');
+  assert.equal(displayContact(areaRequest).area,'Aabpara');
+  await decideContact(admin.db,admin.uid,areaRequest,true);
+  assert.equal((await target(admin.db,ref.id)).area,'Aabpara');
   await updateDoc(ref,{contactReview:contactRequest(staff,original,{notes:'New note'})});
   const pending=await target(admin.db,ref.id);
   assert.equal(pending.notes,'');assert.equal(displayContact(pending).notes,'New note');

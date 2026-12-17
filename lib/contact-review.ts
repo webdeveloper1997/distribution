@@ -2,12 +2,13 @@ import {z} from 'zod';
 import {doc,runTransaction,serverTimestamp,type Firestore} from './firestore';
 import {contactFields,retailerContacts} from './retailer-contacts';
 import type {Retailer} from './ledger';
+import {defaultRouteCatalog,selectableAreas,type RouteCatalog} from './route-management';
 import type {Vendor} from './vendor-writes';
 
 export type ContactReview={uid:string;author:string;time:unknown;kind:'new'|'edit';body:string};
 type Party=Retailer|Vendor;
 const details=z.object({phone:z.string().max(40).optional(),name:z.string().trim().min(1).max(200),contacts:z.array(z.object({name:z.string().max(100),phone:z.string().max(40)})).max(10)});
-const changes=z.union([details.strict(),details.extend({location:z.string().max(1000)}).strict(),z.object({notes:z.string().max(20000)}).strict()]);
+const changes=z.union([details.strict(),details.extend({location:z.string().max(1000),area:z.string().trim().max(200).optional()}).strict(),z.object({notes:z.string().max(20000)}).strict()]);
 function normalized(p:Party,input:unknown){
  const data=changes.parse(input);
  if(('balancePaisa' in p||p.accountType==='customer')&&('notes' in data||'location' in data))throw Error('Only contact details can change.');
@@ -15,7 +16,7 @@ function normalized(p:Party,input:unknown){
 }
 function base(p:Party,patch:object){
  if('notes' in patch)return JSON.stringify(['notes' in p?p.notes:null]);
- return JSON.stringify([p.name,p.phone,retailerContacts(p).map(c=>[c.name,c.phone]),...('location' in patch&&'location' in p?[p.location]:[])]);
+ return JSON.stringify([p.name,p.phone,retailerContacts(p).map(c=>[c.name,c.phone]),...('location' in patch&&'location' in p?[p.location]:[]),...('area' in patch&&'area' in p?[p.area]:[])]);
 }
 export function contactRequest(actor:{uid:string;name:string},p?:Party,input?:unknown){
  const patch=p?normalized(p,input):null;
@@ -41,6 +42,11 @@ export async function decideContact(db:Firestore,uid:string,p:Party,approve:bool
   if(!current||!review||review.uid!==p.contactReview?.uid||review.body!==p.contactReview.body||review.kind!==p.contactReview.kind||JSON.stringify(review.time)!==JSON.stringify(p.contactReview.time))throw Error('Request changed. Refresh and retry.');
   if(approve&&('balancePaisa' in current?current.deleted:current.deletedAt||current.mergedInto))throw Error('Account is no longer active.');
   const patch=approve?pendingPatch(current):{};
+  if('area' in patch&&patch.area){
+   const settings=await tx.get(doc(db,'settings','routeManagement'));
+   const catalog=settings.exists()?settings.data().catalog as RouteCatalog:defaultRouteCatalog();
+   if(!selectableAreas(catalog).some(area=>area.name===patch.area))throw Error('This area is no longer available. Dismiss the request and select an existing area.');
+  }
   tx.update(ref,{...patch,contactReview:null,...(vendor?{version:(current as Vendor).version+1,updatedBy:uid,updatedAt:serverTimestamp()}:{})});
  });
 }

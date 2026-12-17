@@ -129,14 +129,17 @@ test('staff see pending details inline and only admins get the contact queue',()
  for(const role of ['salesman','zic-salesperson','accountant','admin']){
   const html=render(role,{selected:'shop',action:'contact'});
   assert.match(html,/aria-label="Contact details"/);
+  assert.match(html,/<label>Area<select(?![^>]*disabled)/);
+  assert.match(html,/Fetch current location coordinates/);
   assert.match(html,/contact-verified">Fixture shop/);
   const state=globalThis.__tagLayout;
   state.screen={selected:'shop'};
-  state.retailer.contactReview={kind:'edit',author:'Hassan',uid:'fixture-user',body:JSON.stringify({base:JSON.stringify(['Fixture shop','',[],'']),patch:{name:'Updated shop',contacts:[{phone:'03001234567',name:'Ali'}],location:'Main road'}})};
+  state.retailer.contactReview={kind:'edit',author:'Hassan',uid:'fixture-user',body:JSON.stringify({base:JSON.stringify(['Fixture shop','',[],'','']),patch:{area:'Aabpara',name:'Updated shop',contacts:[{phone:'03001234567',name:'Ali'}],location:'Main road'}})};
   const preview=renderToStaticMarkup(React.createElement(Home));
   assert.match(preview,/contact-waiting">Updated shop/);
   assert.match(preview,/tel:03001234567/);
   assert.match(preview,/contact-waiting">Main road/);
+  assert.match(preview,/contact-waiting">Aabpara/);
   state.screen={adminSection:'contact-approvals'};
   const queue=renderToStaticMarkup(React.createElement(Home));
   if(role==='admin'){assert.match(queue,/Retailer update · Hassan/);assert.match(queue,/<del>Fixture shop<\/del><strong>Updated shop/);}
