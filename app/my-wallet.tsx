@@ -9,6 +9,7 @@ import {confirmRecoveryDeposit,type WalletRecoveryDeposit} from '@/lib/wallet-re
 import {staffCashSummary} from '@/lib/staff-cash-summary';
 import {isLegacyStaffCash} from '@/lib/staff-cash-effects';
 import type {Expense,StaffCash} from '@/lib/expenses';
+import {previewIncomingHandovers} from '@/lib/wallet-handover-preview';
 import {useStaffDirectory} from '@/lib/use-staff-directory';
 import CashHandoverCard from './cash-handover-card';
 import {handoverDate,handoverTime} from '@/lib/handover-order';
@@ -67,11 +68,15 @@ export default function MyWallet({entries}:{entries:Entry[]}){
    else sources.set(e.id,{id:e.id,amount:e.amount,source:'recovery'});
   }
  }
- const available=[...[...sources.values()].filter(r=>!deposits?.has(r.id)),...[...handovers??[],...sampleHandovers].flatMap(r=>r.status==='received'&&r.walletAmount&&!r.walletDeposit&&!r.walletRequestedAccount?[{id:r.id,amount:r.walletAmount,source:'handover' as const}]:[])??[]];
+ const incoming=[...handovers??[],...sampleHandovers];
+ const preview=previewIncomingHandovers(incoming,uid,sampleRecipient);
+ const available=[...[...sources.values()].filter(r=>!deposits?.has(r.id)),...incoming.flatMap(r=>r.status==='received'&&r.walletAmount&&!r.walletDeposit&&!r.walletRequestedAccount?[{id:r.id,amount:r.walletAmount,source:'handover' as const}]:[])??[]];
  const total=available.reduce((sum,r)=>sum+r.amount,0);
  const legacyCash=entries.filter(e=>e.createdBy===uid&&isLegacyStaffCash(e)).reduce((n,e)=>n+e.amount,0);
  const cashHeld=staffCashSummary(cash,expenses??[],uid,legacyCash).remaining+(sampleCash?.balance??0);
  const cashReady=!!cash&&!!expenses&&(!sampleRecipient||!!sampleCash);
+ const displayedCash=cashHeld+preview.cash,displayedWallet=total+preview.wallet;
+ const balanceClass=preview.count?'pending-balance':'verified-balance';
  const ready=!!handovers&&!!deposits&&(profile.role!=='accountant'||!!accountantRows);
  const key=(r:Portion)=>r.source+'-'+r.id;
  const picked=selection?available.find(r=>key(r)===selection):available[0];
@@ -87,9 +92,10 @@ export default function MyWallet({entries}:{entries:Entry[]}){
  }
  return <section className="staff-transfers-page">
   <div className="staff-transfer-available">
-   <span>Cash held</span><strong>PKR {cashReady?money(cashHeld):'—'}</strong>
-   <span>Wallet balance</span><strong>PKR {ready?money(total):'—'}</strong>
-   <span>Total held</span><strong>PKR {ready&&cashReady?money(cashHeld+total):'—'}</strong>
+   <span>Cash held</span><strong className={balanceClass}>PKR {cashReady?money(displayedCash):'—'}</strong>
+   <span>Wallet balance</span><strong className={balanceClass}>PKR {ready?money(displayedWallet):'—'}</strong>
+   <span>Total held</span><strong className={balanceClass}>PKR {ready&&cashReady?money(displayedCash+displayedWallet):'—'}</strong>
+   {!!preview.count&&<small role="status">Includes handover awaiting your acceptance</small>}
   </div>
   {error&&<p className="alert" role="alert">{error}</p>}
   {!open&&<button className="primary" disabled={!ready||!total} onClick={()=>setOpen(true)}>Transfer to company</button>}

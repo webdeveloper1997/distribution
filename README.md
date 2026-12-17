@@ -114,3 +114,5 @@ Cash handovers, DSR cash receipt requests and wallet deposits share one list sor
 The Test view picker displays the real role equivalents by name. These are previews of an isolated test account. Use the preloaded incoming Hassan handover to practise accepting a transfer as Tajammul.
 
 In the test workspace, the Tajammul and Imran previews can receive handovers addressed to their seeded counterparts. The special recipient mapping is confined to the isolated test run.
+
+My wallet previews pending incoming cash and wallet portions in red. Only accepted wallet amounts appear in the company transfer selector. The app-generated deposit record ID is separate from the receiving provider’s transaction reference, which prevents repeated credits for one payment.

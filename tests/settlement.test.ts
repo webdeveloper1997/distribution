@@ -36,3 +36,15 @@ test('cash handovers use the business date first and the original time within ea
  assert.deepEqual(rows.sort(newestHandoverFirst).map(r=>r.id),['latest','earlier','old-date']);
  assert.equal(handoverDate('2026-12-16T20:00:00Z'),'2026-12-17');
 });
+
+import {previewIncomingHandovers} from '../lib/wallet-handover-preview';
+test('the wallet previews an incoming split before acceptance without adding the test sender cash twice',()=>{
+ const pending={id:'split',senderId:'hassan',recipientId:'tajammul',recipientKind:'staff',status:'pending',amount:100000,walletAmount:50000} as StaffTransfer;
+ assert.deepEqual(previewIncomingHandovers([pending],'tajammul'),{cash:50000,wallet:50000,count:1});
+ const sample={...pending,senderId:'owner',recipientId:'test-tajammul'};
+ const preview=previewIncomingHandovers([sample],'owner','test-tajammul');
+ assert.equal(200000+preview.cash,150000);
+ assert.equal(preview.wallet,50000);
+ assert.deepEqual(previewIncomingHandovers([{...sample,status:'received'}],'owner','test-tajammul'),{cash:0,wallet:0,count:0});
+ assert.deepEqual(previewIncomingHandovers([{...pending,status:'cancelled'}],'tajammul'),{cash:0,wallet:0,count:0});
+});
