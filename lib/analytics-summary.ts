@@ -17,7 +17,7 @@ const pairs=z.array(z.tuple([text,metrics]));
 const shape=z.object({
  total:metrics,team:pairs,products:pairs,productNames:z.array(z.tuple([text,text])),categories:z.array(z.tuple([text,num])),
  issues:text.array(),adjustments:text.array(),invoices:text.array(),cost:num,restored:num,spend:num,pending:num,unknown:num,unknownBrand:num,
- net:num,gross:num.nullable(),result:num.nullable()
+ accountEffect:num,vendorEffect:num,writeOff:num,incentives:num,net:num,gross:num.nullable(),result:num.nullable()
 });
 function compact(r:Report){
  return {...r,team:[...r.team],products:[...r.products],productNames:[...r.productNames],categories:[...r.categories],
@@ -39,7 +39,7 @@ export function decodeSummary(body:string,history:Entry[]):Summary{
  function expand(r:z.infer<typeof shape>):Report{
   const invoices=r.invoices.map(entry),net=invoices.reduce((a,e)=>a+(e.type==='sale-return'?-e.amount:e.amount),0);
   const gross=r.issues.length?null:net-r.cost+r.restored;
-  if(net!==r.net||r.total.sold-r.total.returned!==net||gross!==r.gross||r.result!==(gross===null?null:gross-r.spend)
+  if(net!==r.net||r.total.sold-r.total.returned!==net||gross!==r.gross||r.result!==(gross===null?null:gross-r.spend+r.accountEffect+r.vendorEffect-r.writeOff+r.incentives)
    ||r.categories.reduce((s,[,v])=>s+v,0)!==r.spend)throw Error('Statement reconciliation failed.');
   return {...r,invoices,adjustments:r.adjustments.map(entry),team:new Map(r.team),products:new Map(r.products),
    productNames:new Map(r.productNames),categories:new Map(r.categories)};

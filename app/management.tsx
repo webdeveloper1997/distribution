@@ -4,7 +4,8 @@ import {usePreview} from './transaction-approvals';
 import {useAccount} from './auth-gate';
 import {savePlan} from '@/lib/business-reader';
 import type {Summary} from '@/lib/analytics-summary';
-import {allocations,capital,divide,incentive,insights,terms,type Plan,type Saved,type Scheme,type Source} from '@/lib/management';
+import {quarterSchedule} from '@/lib/pnl';
+import {activeSource,allocations,capital,divide,incentive,insights,terms,type Plan,type Saved,type Scheme,type Source} from '@/lib/management';
 import {daysBetween,money} from '@/lib/ledger';
 import {Bars,Lines,litres,rs} from './report-ui';
 
@@ -111,6 +112,7 @@ function SchemePanel({d,existing,edit,submit}:{d:Source;existing?:Scheme;edit:bo
  <Action run={()=>set({rates:[...s.rates,{product:products[0]?.id||'',from:s.from,to:s.to,price:0}]})}>Add rate</Action>
  <div className="biz-fields">
  <Amount label="Confirmed credit · Rs or blank" value={s.confirmed} set={v=>set({confirmed:Number.isNaN(v)?null:v})}/>
+ <Select label="Recognize confirmed credit in P&L" value={s.pnlTiming??'end'} options={[['end','Full credit on the quarter deadline'],['monthly','Equal shares across three months']]} set={v=>set({pnlTiming:v==='monthly'?'monthly':'end'})}/>
  <Amount label="Redeemed (Rs)" value={s.used} set={used=>set({used})}/>
  <Field label="Statement reference / notes" value={s.reference} set={reference=>set({reference})}/>
  </div>
@@ -122,7 +124,8 @@ function SchemePanel({d,existing,edit,submit}:{d:Source;existing?:Scheme;edit:bo
  <article><h3>{d.vendors.find(v=>v.id===s.vendor)?.name} · company credit</h3>
  <p>{s.basis==='Sales'?'All eligible ZIC sales less returns by transaction date, regardless of vendor.':'ZIC purchases from the selected supplier only.'} Supply transactions are excluded. {r.missing>0?'Some volumes are unverified.':''}</p>
  <Lines rows={[[ 'Product waiver at 100%',r.base],['Conditional at current volume',known],['Estimated after threshold',earned],['Confirmed by supplier',s.confirmed],['Redeemed',s.used],['Unused confirmed credit',s.confirmed===null?null:s.confirmed-s.used]]}/>
- <p>{s.extra===null?'Extra rate pending, modelled at zero.':'Extra rate '+rs(s.extra)+'/L.'} {s.reference} No automatic profit or cash posting.</p>
+ <p>{s.extra===null?'Extra rate pending, modelled at zero.':'Extra rate '+rs(s.extra)+'/L.'} {s.reference} Only confirmed credit affects Oil and Company profit. Redemption does not add income again.</p>
+ {!!s.confirmed&&<><h3>Recognition dates</h3><Lines rows={quarterSchedule(s).map(x=>[x.date,x.amount])}/></>}
  <details><summary>Product volumes and potential credits</summary><Table heads={['Product','Volume','Rs']} rows={[...r.rows].map(([id,x])=>[d.catalog.get(id)?.name,litres(x.ml),money(Math.round(x.credit/1000))])}/></details>
  </article>
  <Bars title="If target is achieved · extra Rs/L" rows={[0,10,20].map(n=>['Rs. '+n,r.scenario(n*100)])}/>
@@ -158,15 +161,15 @@ function Portfolio({d,view,division}:{d:Source;view:string;division:string}){
   <Table heads={['Product','Pieces','Stock Rs','Net sold','Gross Rs','Last sale','Days left','Order pcs']} rows={list.map(p=>[p.name,p.pieces,p.value===null?'Review':money(p.value),p.net,p.gross===null?'Review':money(p.gross),p.last||'Unknown',p.cover===null?'—':p.cover.toFixed(1),/taxx/i.test(p.brand+' '+p.name)?'Clearance':!p.sold||!Number.isFinite(lead)?'—':Math.max(0,Math.ceil(p.sold*lead/(1+daysBetween(d.from,d.to)))-p.pieces)])}/>
   </article><Bars title="Largest stock investments" rows={list.filter(p=>p.value).slice(0,8).map(p=>[p.name,p.value!])}/></>;
  }
- const archived=customers.filter(c=>c.archived&&c.balance>0);
- const list=customers.filter(c=>match(c.name)&&(filter==='Archived'?c.archived:filter==='Active'?!c.archived:filter==='Pending'?c.pendingDelta!==0:filter==='Overdue'?c.overdue>0:filter==='Loss'?(c.profit??0)<0:!!(c.sales||c.recovery||c.balance||c.pendingDelta))).sort((a,b)=>b.sales-a.sales);
+
+ const list=customers.filter(c=>match(c.name)&&(filter==='Pending'?c.pendingDelta!==0:filter==='Overdue'?c.overdue>0:filter==='Loss'?(c.profit??0)<0:!!(c.sales||c.recovery||c.balance||c.pendingDelta))).sort((a,b)=>b.sales-a.sales);
  return <><article><h3>Customer contribution</h3>
  <p>Sales less returns and FIFO cost for {division}. Balances and overdue amounts use the full shared ledger today, including advances, offsets and merged accounts. Opening ages are estimates.</p>
- <p>Confirmed balances exclude pending transactions. The pending column shows their effect on the account screen. {archived.length} archived accounts still owe {rs(archived.reduce((n,c)=>n+c.balance,0))}.</p>
- <div className="biz-fields">{find}<Select label="Show" value={filter} set={setFilter} options={options(['All','Active','Archived','Pending','Overdue','Loss'])}/></div>
- <Table heads={['Customer','Sales','Gross profit','Margin','Collected','Confirmed','Pending ±','Overdue']} rows={list.map(c=>[c.name+(c.archived?' · Archived':''),money(c.sales),c.profit===null?'Review':money(c.profit),c.profit===null||c.sales<=0?'—':(100*c.profit/c.sales).toFixed(1)+'%',money(c.recovery),money(c.balance),money(c.pendingDelta),money(c.overdue)])}/>
+ <p>Confirmed balances exclude pending transactions. The pending column shows their effect on the account screen.</p>
+ <div className="biz-fields">{find}<Select label="Show" value={filter} set={setFilter} options={options(['All','Pending','Overdue','Loss'])}/></div>
+ <Table heads={['Customer','Sales','Gross profit','Margin','Collected','Confirmed','Pending ±','Overdue']} rows={list.map(c=>[c.name,money(c.sales),c.profit===null?'Review':money(c.profit),c.profit===null||c.sales<=0?'—':(100*c.profit/c.sales).toFixed(1)+'%',money(c.recovery),money(c.balance),money(c.pendingDelta),money(c.overdue)])}/>
  </article><Bars title="Largest gains and losses" rows={list.filter(c=>c.profit).sort((a,b)=>Math.abs(b.profit!)-Math.abs(a.profit!)).slice(0,8).map(c=>[c.name,c.profit!])}/>
- <Bars title="Largest overdue balances" rows={list.filter(c=>c.overdue>0).sort((a,b)=>b.overdue-a.overdue).slice(0,8).map(c=>[c.name+(c.archived?' · Archived':''),c.overdue])}/></>;
+ <Bars title="Largest overdue balances" rows={list.filter(c=>c.overdue>0).sort((a,b)=>b.overdue-a.overdue).slice(0,8).map(c=>[c.name,c.overdue])}/></>;
 }
 
 type Flow=Extract<Plan,{type:'flow'}>;
@@ -215,7 +218,7 @@ export function DivisionSummary(props:{d:Source}|{summary:Summary}){
 type Job=Extract<Plan,{type:'order'}>;
 function Supply({d,save}:Editor){
  const orders=d.plans.flatMap(r=>r.plan.type==='order'?[{id:r.id,j:r.plan}]:[]);
- const parties:PickList=[...d.directory.values()].filter(r=>!r.mergedInto).map(r=>[r.id,r.name]);
+ const parties:PickList=[...d.directory.values()].filter(r=>!r.mergedInto&&!r.deletedAt).map(r=>[r.id,r.name]);
  const [party,setParty]=useState(''),[orderId,choose]=useState('');
  const tag=d.plans.find(x=>x.id==='op-party-'+party)?.plan;
  const blank:Job={type:'order',date:d.now,customer:'',vendor:'',title:''};
@@ -223,8 +226,8 @@ function Supply({d,save}:Editor){
  const [query,search]=useState(''),[kind,filter]=useState('All');
  const tags=allocations(d.plans);
  const records=[
-  ...d.entries.filter(e=>e.status==='approved'&&['sale','sale-return','cash-sale','recovery'].includes(e.type)).map(e=>({key:'e'+e.id,date:e.date,caption:e.type+' · '+(e.number||e.id)+' · '+(d.directory.get(e.retailerId)?.name||''),amount:e.amount,wholesale:d.customers.has(e.retailerId)})),
-  ...d.purchases.filter(p=>p.date>=d.from&&p.date<=d.to&&['payment','purchase'].includes(p.kind)).map(p=>({key:'v'+p.id,date:p.date,caption:p.kind+' · '+(p.number||p.id)+' · '+(d.vendors.find(v=>v.id===p.vendorId)?.name||'Vendor'),amount:p.amount,wholesale:false})),
+  ...d.entries.filter(e=>e.status==='approved'&&['sale','sale-return','cash-sale','recovery','adjustment'].includes(e.type)).map(e=>({key:'e'+e.id,date:e.date,caption:e.type+' · '+(e.number||e.id)+' · '+(d.directory.get(e.retailerId)?.name||''),amount:e.amount,wholesale:d.customers.has(e.retailerId)})),
+  ...d.purchases.filter(p=>p.date>=d.from&&p.date<=d.to&&['payment','purchase','adjustment'].includes(p.kind)).map(p=>({key:'v'+p.id,date:p.date,caption:p.kind+' · '+(p.number||p.id)+' · '+(d.vendors.find(v=>v.id===p.vendorId)?.name||'Vendor'),amount:p.amount,wholesale:false})),
   ...d.expenses.filter(e=>e.status==='approved').map(x=>({key:'x'+x.id,date:x.date,caption:x.categoryName+(x.description?' · '+x.description:''),amount:x.amount,wholesale:false}))
  ].sort((a,b)=>b.date.localeCompare(a.date));
  const [limit,more]=useState(25);
@@ -288,6 +291,7 @@ export function Management({d,view,division,update}:{d:Source;view:string;divisi
   }catch(e){warn((e as Error).message);notify('');return false;}
   finally{lock.current=false;}
  }
+ d=activeSource(d);
  const props={d,save,admin:profile.role==='admin'};
  return <>{view==='Supply'?<Supply {...props}/>:view==='Targets'?<Targets {...props}/>:view==='Cash'?<Cash {...props}/>:<Portfolio d={d} view={view} division={division}/>}
  {(message||error)&&<p className="biz-msg" role={error?'alert':'status'}>{error||message}</p>}</>;
@@ -295,7 +299,7 @@ export function Management({d,view,division,update}:{d:Source;view:string;divisi
 export function CreditImpact({summary,division}:{summary:Summary;division:'Oil'|'Supply'|'Company'}){
  const result=summary[division].result,b=summary.credit;
  if(division==='Supply'||!b||result===null)return null;
- return <article><h3>Supplier credit impact</h3>
- <Lines rows={[[ 'Matched confirmed credit on sales',b.confirmed],['Result with matched credit',result+b.confirmed],['Conditional credit on sales',b.conditional],['If all open targets qualify',result+b.confirmed+b.conditional]]}/>
- <p>Purchase schemes use sold FIFO lots only. Unmatched opening stock and prior claims are excluded. Projections assume one scheme per eligible sale. {b.unmatched>0?'Confirmed amounts need reconciliation before allocation.':''}</p></article>;
+ return <article><h3>Incentive forecast</h3>
+ <Lines rows={[[ 'Unconfirmed credit on eligible sales',b.conditional],['If open targets qualify',result+b.conditional]]}/>
+ <p>Confirmed incentives are included in net profit on their recognition dates. Projections exclude previous claims.</p></article>;
 }

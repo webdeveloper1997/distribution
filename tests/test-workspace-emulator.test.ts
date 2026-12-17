@@ -318,3 +318,28 @@ test('stored statements reconcile, refresh after edits and restrict access by ro
   await assert.rejects(read(c,key),denied);
  }
 });
+
+test('P&L choices survive accountant approval and archive decisions commit atomically',async()=>{
+ const {setRetailerDeleted}=await import('../lib/delete-retailer');
+ const c=await fixture(),uid=c.uid;
+ const actor={uid,active:true as const,name:'Test Admin',email:'testing@example.test',role:'admin' as const};
+ const e={id:randomUUID(),type:'adjustment',retailerId:'test-retailer',amount:-5000,note:'Waiver',pnl:true,date:today(),dueDate:'',createdAt:new Date().toISOString()};
+ const v={kind:'adjustment',id:randomUUID(),vendorId:'test-vendor',amount:-3000,pnl:true,date:today(),reason:'Supplier waiver'};
+ const stale=await context(c);
+ await changeTestRole(c.db,c,'accountant');
+ await enqueue(c.db,uid,{kind:'ledger',rows:[e]});
+ await enqueue(c.db,uid,v);
+ await changeTestRole(c.db,c,'admin');
+ for(const {id} of [e,v])await decide(c.db,actor,c.run,{id,...await read(c,'approvalRequests/'+id)} as Approval,true,await context(c));
+ assert.equal((await read(c,'entries/'+e.id)).pnl,true);
+ assert.equal((await read(c,'vendorEntries/'+v.id)).pnl,true);
+ const retailer={id:e.retailerId,...await read(c,'retailers/test-retailer')} as import('../lib/ledger').Retailer;
+ await assert.rejects(setRetailerDeleted(c.db,uid,retailer,true),/Choose whether/);
+ await assert.rejects(setRetailerDeleted(c.db,uid,retailer,true,{context:stale,loss:true}),/ledger changed/);
+ await setRetailerDeleted(c.db,uid,retailer,true,{context:await context(c,95000),loss:true});
+ const path='analyticsPlans/op-writeoff-test-retailer';
+ assert.equal(JSON.parse((await read(c,path)).body).amount,95000);
+ await setRetailerDeleted(c.db,uid,retailer,false);
+ await setRetailerDeleted(c.db,uid,retailer,true,{loss:false});
+ assert.equal(JSON.parse((await read(c,path)).body).amount,0);
+});

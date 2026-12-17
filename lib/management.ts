@@ -1,3 +1,4 @@
+import {pnlStart,quarterSchedule} from './pnl';
 import {z} from 'zod';
 import {businessReport,type ReportInput,type Spend,type Purchase} from './business-report';
 import {addDays,creditLedger,ledger,daysBetween,type Entry,type Retailer} from './ledger';
@@ -12,10 +13,13 @@ const rate=z.object({product:key,from:date,to:date,price:amount});
 export const terms=z.object({
  title:key,vendor:key,from:date,to:date,target:amount,extra:amount.nullable(),carry:amount,carryCredit:amount,
  basis:z.enum(['Purchases','Sales']),rates:z.array(rate),exclude:z.array(key),bonusOnlyRated:z.boolean(),
- confirmed:amount.nullable(),used:amount,reference:z.string().max(600)
+ pnlTiming:z.enum(['end','monthly']).optional(),confirmed:amount.nullable(),used:amount,reference:z.string().max(600)
 }).superRefine((s,ctx)=>{
  const bad=(message:string)=>ctx.addIssue({code:'custom',message});
  if(s.from>s.to||!s.target)bad('Enter a positive target and valid quarter dates.');
+ if(s.pnlTiming==='monthly'){
+  try{quarterSchedule({...s,confirmed:3});}catch{bad('Monthly recognition requires three calendar months.');}
+ }
  if(s.used>(s.confirmed??0))bad('Redemption exceeds confirmed credit.');
  s.rates.forEach((r,i)=>{
   if(r.from<s.from||r.to>s.to||r.from>r.to)bad('Keep each rate window within the quarter.');
@@ -25,6 +29,7 @@ export const terms=z.object({
 export const plans=z.discriminatedUnion('type',[
  z.object({type:z.literal('scheme'),terms}),
  z.object({type:z.literal('claim'),vendor:key,title:key,due:amount,issued:amount,used:amount}).refine(c=>c.used<=c.issued&&c.issued<=c.due,'Check issued and redeemed credit.'),
+ z.object({type:z.literal('writeoff'),retailer:key,date,amount:z.number().int().nonnegative()}),
  z.object({type:z.literal('party'),line:z.enum(['Oil','Supply','Both'])}),
  z.object({type:z.literal('allocation'),line:z.enum(['Oil','Supply']),job:z.string().max(120),share:amount.optional(),wholesale:z.boolean().optional(),actor:z.string().max(100).optional()}),
  z.object({type:z.literal('order'),title:key,customer:key,vendor:key,date}),
@@ -35,7 +40,7 @@ export type Scheme=z.infer<typeof terms>;
 export type Saved={id:string;version:number;plan:Plan};
 export type Source=Omit<ReportInput,'expenses'|'purchases'>&{
  expenses:(Spend&{id:string;date:string;description:string})[];
- purchases:(Purchase&{id:string;date:string;amount:number;number:string;payment:string;advanceAppliedPaisa?:number})[];
+ purchases:(Purchase&{pnl?:boolean;id:string;date:string;amount:number;number:string;payment:string;advanceAppliedPaisa?:number})[];
  stock:InventoryProduct[];directory:Map<string,Retailer>;vendors:{id:string;name:string;balancePaisa:number}[];
  cash:number;bank:{name:string;maturityDate:string;outstandingPaisa:number}[];
  history:Entry[];plans:Saved[];from:string;to:string;now:string;
@@ -48,7 +53,12 @@ export function checkPlan(id:string,body:unknown){
 export function allocations(saved:Saved[]){
  return new Map(saved.flatMap(({id,plan:p})=>p.type==='allocation'?[[id.slice('op-allocation-'.length),p] as const]:[]));
 }
+export function activeSource(d:Source):Source{
+ const active=(e:Entry)=>!d.directory.get(canonicalRetailerId(e.retailerId,d.directory))?.deletedAt;
+ return {...d,entries:d.entries.filter(active),history:d.history.filter(active)};
+}
 export function divide(d:Source,scope:string){
+ d=activeSource(d);
  const tags=allocations(d.plans);
  function include(key:string){
   const a=tags.get(key);
@@ -67,10 +77,19 @@ export function divide(d:Source,scope:string){
   const actor=tags.get('e'+e.id)?.actor||(id?tags.get('e'+id)?.actor:'');
   if(actor)attribution.set(e.id,actor);
  }
- const input={...d,entries,purchases,expenses,attribution};
+ const vendorEffect=purchases.reduce((sum,p)=>p.kind==='adjustment'&&p.pnl===true&&p.date>=pnlStart?sum-p.amount:sum,0);
+ let writeOff=0,incentives=0;
+ if(scope==='Oil'||scope==='Company')for(const {plan} of d.plans){
+  if(plan.type==='writeoff'&&plan.date>=d.from&&plan.date<=d.to&&d.directory.get(plan.retailer)?.deletedAt)writeOff+=plan.amount;
+  if(plan.type==='scheme')for(const item of quarterSchedule(plan.terms)){
+   if(item.date>=d.from&&item.date<=d.to)incentives+=item.amount;
+  }
+ }
+ const input={...d,entries,purchases,expenses,attribution,vendorEffect,writeOff,incentives};
  return {input,report:businessReport(input)};
 }
 export function incentive(d:Source,s:Scheme){
+ d=activeSource(d);
  const rows=new Map<string,{ml:number;credit:number}>(),tags=allocations(d.plans);
  let volume=s.carry,weighted=0,bonusVolume=s.bonusOnlyRated?0:s.carry,missing=0;
  function add(id:string,day:string,pieces:number,size?:number|null){
@@ -104,6 +123,7 @@ export function incentive(d:Source,s:Scheme){
  return {volume,base,scenario,rows,missing,gap:Math.max(s.target-volume,0),days:Math.max(0,1+daysBetween(d.now<s.from?s.from:d.now,s.to))};
 }
 export function insights(d:Source){
+ d=activeSource(d);
  const tags=allocations(d.plans),people=new Map<string,{sales:number;cost:number;missing:boolean;recovery:number}>(),last=new Map<string,string>();
  const records=new Map<string,Entry[]>(),ordinary=new Map<string,number>();
  const root=(id:string)=>canonicalRetailerId(id,d.directory);
@@ -126,10 +146,10 @@ export function insights(d:Source){
   if(!(tags.get('e'+e.id)?.wholesale??d.customers.has(e.retailerId))&&!refund)
    for(const l of e.items||[])ordinary.set(l.productId,(ordinary.get(l.productId)||0)+l.quantityPieces);
  }
- const customers=[...d.directory.values()].filter(r=>!r.mergedInto).map(r=>{
+ const customers=[...d.directory.values()].filter(r=>!r.mergedInto&&!r.deletedAt).map(r=>{
   const a=people.get(r.id),b=creditLedger(r,records.get(r.id)||[],d.now,d.directory);
   const pendingDelta=ledger(r,records.get(r.id)||[],d.now,d.directory).balance-b.balance;
-  return {name:r.name,id:r.id,archived:!!r.deletedAt,pendingDelta,balance:b.balance,overdue:b.overdue,sales:a?.sales??0,recovery:a?.recovery??0,profit:a?.missing?null:(a?.sales??0)-(a?.cost??0)};
+  return {name:r.name,id:r.id,pendingDelta,balance:b.balance,overdue:b.overdue,sales:a?.sales??0,recovery:a?.recovery??0,profit:a?.missing?null:(a?.sales??0)-(a?.cost??0)};
  });
  const days=1+daysBetween(d.from,d.to);
  const approved=d.entries.filter(e=>e.status==='approved'&&!e.itemsInvalid);
@@ -174,6 +194,7 @@ export function capital(d:Source,customers:ReturnType<typeof insights>['customer
 // Only sold pieces from qualifying lots are eligible for the P&L projection.
 // Keep supplier confirmations separate when the amount does not reconcile.
 export function profitBridge(d:Source){
+ d=activeSource(d);
  const tags=allocations(d.plans),orders=new Map(d.purchases.filter(p=>p.kind==='purchase'&&tags.get('v'+p.id)?.line!=='Supply').map(p=>[p.id,p]));
  let conditional=0,confirmed=0,unmatched=0;
  for(const {plan} of d.plans){
@@ -222,6 +243,6 @@ export function oilChannels(d:Source){
    ??d.customers.has(e.retailerId);
   groups[wholesale?'Wholesale':'Distribution'].push(e);
  }
- const channel=(entries:Entry[])=>businessReport({...input,entries,expenses:[],purchases:[]});
+ const channel=(entries:Entry[])=>businessReport({...input,entries,expenses:[],purchases:[],vendorEffect:0,writeOff:0,incentives:0});
  return {Combined:report,Distribution:channel(groups.Distribution),Wholesale:channel(groups.Wholesale)};
 }

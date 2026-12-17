@@ -190,20 +190,62 @@ test('saved reports preserve all channel, volume, cost and credit figures withou
  corrupt.Oil.net++;
  assert.throws(()=>decodeSummary(JSON.stringify(corrupt),d.history));
 });
-test('pending differences and archive status stay separate from confirmed capital',()=>{
+test('pending differences stay separate and archived accounts leave company reports',()=>{
  const d=fixture();
- d.directory.set('c',{id:'c',name:'Shop',opening:[0,0,0,0],asOf:'2026-11-28',deletedAt:'2026-12-05'} as Retailer);
+ d.directory.set('c',{id:'c',name:'Shop',opening:[0,0,0,0],asOf:'2026-11-28'} as Retailer);
  d.history.push({...sale,date:'2026-12-03',id:'pending',type:'recovery',status:'pending',amount:500});
  const row=insights(d).customers[0];
- assert.deepEqual([row.balance,row.pendingDelta,row.archived],[900,-500,true]);
+ assert.deepEqual([row.balance,row.pendingDelta],[900,-500]);
  d.costs.get('s')!.entryId='other';
  assert.equal(insights(d).customers[0].profit,null);
+ d.directory.get('c')!.deletedAt='2026-12-05';
+ assert.equal(insights(d).customers.length,0);
+ assert.equal(buildSummary(d).Company.net,0);
 });
 
-import {discountReview} from '../lib/business-report';
-test('discount hints exclude offsets and unapproved postings without changing expenses or profit',()=>{
- const row={...sale,type:'adjustment' as const,amount:-300,note:' Dis '};
- const list=[row,{...row,note:'Discount'},{...row,offsetId:'offset'},{...row,status:'pending' as const},{...row,amount:500}];
- assert.deepEqual(discountReview(list),{amount:600,count:2});
- assert.equal(row.amount,-300);
+import {quarterSchedule} from '../lib/pnl';
+test('only explicitly posted adjustments affect net profit and vendor direction reverses',()=>{
+ const d=fixture();d.to='2026-12-31';
+ const adjustment={...sale,date:'2026-12-17',type:'adjustment' as const,id:'waive',note:'waiver',amount:-150,pnl:true};
+ d.entries.push(adjustment,{...adjustment,id:'old',date:'2026-12-16'},{...adjustment,id:'dis',note:'DIS',pnl:undefined},
+  {...adjustment,id:'correction',pnl:false},{...adjustment,id:'offset',offsetId:'offset'},{...adjustment,id:'pending',status:'pending'},
+  {...adjustment,id:'gain',amount:50,retailerId:'retailer'});
+ d.history=d.entries;
+ const supplier={...d.purchases[0],kind:'adjustment',date:adjustment.date,amount:-350,id:'vendor',pnl:true};
+ d.purchases.push(supplier,{...supplier,id:'cost',amount:100},{...supplier,id:'previous',pnl:undefined});
+ const r=buildSummary(d);
+ assert.equal(r.Oil.gross,300);
+ assert.equal(r.Oil.accountEffect,-100);
+ assert.equal(r.Oil.vendorEffect,250);
+ assert.equal(r.Oil.result,350);
+ assert.equal(r.Company.result,350);
+ assert.equal(r.Wholesale.result,150);
+ assert.equal(r.Distribution.result,50);
+ assert.deepEqual(decodeSummary(encodeSummary(r),d.history),r);
+});
+test('recognized incentives reconcile across three months, full quarter and partial ranges',()=>{
+ const d=fixture(),s={...scheme,confirmed:10001,used:9999,pnlTiming:'monthly' as const};
+ const plan={type:'scheme' as const,terms:s};
+ d.plans=[{id:'admin-scheme-q',version:1,plan},{id:'admin-claim-old',version:1,plan:{type:'claim',title:'Old',vendor:'v',due:5600000,issued:5600000,used:0}}];
+ assert.deepEqual(quarterSchedule(s),[{date:'2026-10-31',amount:3333},{date:'2026-11-30',amount:3333},{date:'2026-12-25',amount:3335}]);
+ assert.equal(divide(d,'Oil').report.incentives,0);
+ d.to='2026-12-25';
+ assert.equal(divide(d,'Oil').report.incentives,3335);
+ d.from='2026-10-01';
+ const r=buildSummary(d);
+ assert.deepEqual([r.Oil.incentives,r.Company.incentives,r.Supply.incentives,r.Wholesale.incentives],[10001,10001,0,0]);
+ assert.equal(r.Company.result,10201);
+ assert.deepEqual(quarterSchedule({...s,pnlTiming:'end'}),[{date:s.to,amount:10001}]);
+ assert.deepEqual(quarterSchedule({...s,confirmed:null}),[]);
+});
+test('archive excludes merged history and only the explicit write-off counts until restoration',()=>{
+ const d=fixture();d.to='2026-12-31';
+ d.directory.set('c',{id:'c',mergedInto:'root'} as Retailer);
+ d.directory.set('root',{id:'root',deletedAt:'2026-12-17'} as Retailer);
+ assert.equal(buildSummary(d).Oil.net,0);
+ d.plans=[{id:'op-writeoff-root',version:1,plan:{type:'writeoff',retailer:'root',date:'2026-12-17',amount:400}}];
+ const r=buildSummary(d);
+ assert.deepEqual([r.Company.result,r.Oil.result,r.Supply.result],[-500,-500,0]);
+ delete d.directory.get('root')!.deletedAt;
+ assert.equal(buildSummary(d).Company.result,200);
 });

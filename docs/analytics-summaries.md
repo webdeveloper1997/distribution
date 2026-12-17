@@ -16,9 +16,9 @@ The project has billing disabled. Firestore-triggered Cloud Functions require de
 
 ## Accounting checks
 
-- Reconcile every non-merged account against its original lineage. Confirmed balances exclude pending entries. A separate delta explains the provisional account balance. Archived debt remains in receivables until settled or corrected.
+- Reconcile every non-merged account against its original lineage. Confirmed balances exclude pending entries. A separate delta explains the provisional account balance. Archived accounts and merged sources under archived roots leave all active credit, aging and management reports. The archived ledger is preserved separately.
 - Reconstruct vendor balances from opening entries, non-cash purchases, payments, offsets, reclassifications and signed adjustments. Cash purchases do not increase vendor debt. Supplier advances and liabilities remain separate. Pending accountant activity is shown alongside confirmed balances.
-- Compare channel totals with Oil, and Oil plus Supply with Company. Supplier credits remain outside operating profit. Count approved expense shares once. Purchase totals must exclude payments.
+- Compare channel totals with Oil, and Oil plus Supply with Company. Confirmed supplier credits enter net profit below operating profit on their recognition dates. Count approved expense shares once. Purchase totals must exclude payments.
 - Withhold profit when source revenue, entry identity or costs disagree. For item margins, require matching allocation totals. A returned item restores only its recorded reversal. Reconcile net product profit with gross profit where all products have reliable data.
 - Compare an encoded and decoded summary with a full source calculation. Test edits, cancellation, invalid copies, permissions and partial reads in the emulator. Live checks are point-in-time checks. They do not verify original invoices against external paperwork.
 

@@ -52,13 +52,13 @@ export async function adjustVendorBalance(db:Firestore,uid:string,expected:Vendo
   if(!actor?.active||!hasAdminPermissions(actor.role))throw Error('Only the admin or accountant can adjust vendor balances.');
   if(receipt.exists()){
    const previous=receipt.data();
-   if(previous.kind==='adjustment'&&previous.vendorId===expected.id&&previous.amount===input.amount&&previous.date===input.date&&previous.note===note&&previous.createdBy===uid)return;
+   if(previous.kind==='adjustment'&&!!previous.pnl===!!input.pnl&&previous.vendorId===expected.id&&previous.amount===input.amount&&previous.date===input.date&&previous.note===note&&previous.createdBy===uid)return;
    throw Error('This adjustment reference is already in use.');
   }
   if(!current||current.deleted)throw Error('Choose an active vendor.');
   if(current.version!==expected.version||current.balancePaisa!==expected.balancePaisa)throw Error('The vendor balance changed. Reopen the adjustment to review the new balance.');
   const stamp=serverTimestamp();
-  tx.set(entryRef,{vendorId:expected.id,kind:'adjustment',amount:input.amount,date:input.date,note,balanceBefore:current.balancePaisa,balanceAfter,createdBy:uid,createdName:actor.name,createdAt:stamp});
+  tx.set(entryRef,{vendorId:expected.id,kind:'adjustment',...(input.pnl!==undefined?{pnl:input.pnl}:{}),amount:input.amount,date:input.date,note,balanceBefore:current.balancePaisa,balanceAfter,createdBy:uid,createdName:actor.name,createdAt:stamp});
   tx.update(vendorRef,{balancePaisa:balanceAfter,version:current.version+1,lastEntryId:input.id,updatedBy:uid,updatedAt:stamp});
  });
 }

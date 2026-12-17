@@ -74,3 +74,11 @@ Each dashboard mount, account or role change, and each Apply or Refresh starts a
 ### Verified shared summaries
 
 Results, Team and Litres now share a verified, admin-published copy for each selected range. This supersedes the session-only behavior for those three views. An unchanged copy can be reused by either admin or the accountant. A new or invalidated copy uses the full calculation. Select the same date range and press Refresh to force a source read. The active ledger and pending balances remain separate. See [analytics design, reconciliation and limitations](docs/analytics-summaries.md).
+
+### Adjustments, incentives and archived retailers
+
+Starting 17 December 2026 (Karachi), new receivable and payable adjustments require a choice in the form. Only approved, explicitly marked postings on or after that date enter net profit. A receivable increase or payable reduction is a gain. The opposite direction is a loss. Balance-only corrections, linked offsets and old adjustments including DIS stay outside P&L. An edit retains the original treatment. Invoice discounts are already included in the posted net invoice amount.
+
+In Analytics → Targets, record supplier-confirmed credit in the quarterly agreement. Full recognition uses the deadline. The three-month option uses the first two calendar month ends and the deadline, with the last share absorbing any remaining paisa. Estimates, redemption and prior claims do not create a second gain. Use balance only when adjusting a vendor for a credit already recognized in Targets.
+
+Archived retailers retain their ledgers separately. Their transactions leave recalculated business reports, including channel, volume, salesperson, credit and new DSR reports. Posted bank movements and previously approved PDF snapshots retain their audit history. Archiving asks whether to charge the positive confirmed receivable to Oil and Company as a loss on the archive date. The choice commits with the archive after a version check. Restoration brings the account back and removes that archive loss from recalculated results. Resolve pending postings before archiving.

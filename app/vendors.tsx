@@ -1,4 +1,6 @@
 'use client';
+import {AdjustmentImpact} from './adjustment-impact';
+import {pnlStart} from '@/lib/pnl';
 import {usePreview} from './transaction-approvals';
 import {enqueue} from '@/lib/approval-writes';
 import {lockBodyScroll} from '@/lib/body-scroll-lock';
@@ -57,21 +59,24 @@ function VendorHistory({id,onReceipt}:{id:string;onReceipt:(row:VendorReceiptDat
 
 function VendorAdjustmentEditor({vendor,onClose,onSaved}:{vendor:Vendor;onClose:()=>void;onSaved:()=>void}){
  const {profile}=useAccount();const [original]=useState(vendor),[id]=useState(()=>Date.now()+'-'+doc(collection(db,'vendorEntries')).id);
+ const [impact,setImpact]=useState('');
  const [direction,setDirection]=useState('increase'),[amount,setAmount]=useState(''),[date,setDate]=useState(today),[reason,setReason]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),lock=useRef(false);
  let delta:number|null=null;try{delta=parseAmount(amount)*(direction==='decrease'?-1:1);}catch{}
  const describe=(n:number)=>n===0?'Settled · Rs 0':(n<0?'Advance paid · Rs ':'Payable · Rs ')+money(Math.abs(n));
  async function submit(e:React.FormEvent){
   e.preventDefault();if(lock.current)return;setError('');
   if(!navigator.onLine){setError('Connect before adjusting the vendor balance.');return;}
+  if(!impact||impact==='post'&&date<pnlStart){setError('Choose a valid profit and loss treatment.');return;}
   if(delta===null){setError('Enter an amount greater than zero with up to two decimal places.');return;}
   lock.current=true;setBusy(true);
-  try{if(profile.role==='accountant'){await enqueue(db,profile.uid,{kind:'adjustment',vendorId:original.id,id,amount:delta,date,reason});onClose();return;}await adjustVendorBalance(db,requireUserId(),original,{id,amount:delta,date,reason});onSaved();}
+  try{if(profile.role==='accountant'){await enqueue(db,profile.uid,{kind:'adjustment',vendorId:original.id,id,amount:delta,date,reason,pnl:impact==='post'});onClose();return;}await adjustVendorBalance(db,requireUserId(),original,{id,amount:delta,date,reason,pnl:impact==='post'});onSaved();}
   catch(e){lock.current=false;setBusy(false);setError(errorText(e));}
  }
  return <VendorDialog title="Adjust vendor balance" busy={busy} onClose={onClose}><form onSubmit={submit}>
  <strong>{original.name}</strong><label>Adjustment direction<select value={direction} onChange={e=>setDirection(e.target.value)}><option value="increase">Increase payable</option><option value="decrease">Decrease payable</option></select></label>
  <label>Amount (Rs)<input required inputMode="decimal" placeholder="0.00" value={amount} onChange={e=>setAmount(e.target.value)}/></label>
  <label>Date<input required type="date" min={original.openingDate??'2026-11-28'} max={today()} value={date} onChange={e=>setDate(e.target.value)}/></label>
+ <AdjustmentImpact value={impact} change={setImpact} date={date} decrease={direction==='decrease'} vendor/>
  <label>Adjustment reason<textarea required maxLength={1000} value={reason} onChange={e=>setReason(e.target.value)}/></label>
  <div className="vendor-purchase-preview" role="status"><p>Current balance · <b>{describe(original.balancePaisa)}</b></p>{delta!==null&&<p>After adjustment · <b>{describe(original.balancePaisa+delta)}</b></p>}</div>
  {error&&<p className="alert" role="alert">{error}</p>}<button className="primary full" disabled={busy||delta===null||!reason.trim()}>{busy?'Saving…':'Save adjustment'}</button></form></VendorDialog>;

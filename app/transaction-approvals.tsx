@@ -1,4 +1,5 @@
 'use client';
+import {adjustmentLabel} from '@/lib/pnl';
 import {createContext,useContext,useEffect,useMemo,useState} from 'react';
 import {collection,limit,onSnapshot,orderBy,query,where} from '@/lib/firestore';
 import {db} from '@/lib/firebase';
@@ -37,13 +38,13 @@ export function useApprovals(scope:string,returns:Entry[]){
 function Details({d,parties,names}:{d:RequestBody;parties:Map<string,Retailer>;names:Map<string,string>}){
  const lines=d.kind==='ledger'?d.rows[0].items:'items' in d?d.items:null;
  return <>
- {d.kind==='ledger'?<><b>{parties.get(d.rows[0].retailerId)?.name??d.rows[0].retailerId}</b>{d.rows.map(row=><div key={row.id}>{row.date} · {row.type} · Rs {money(row.amount)} {row.paymentAccount&&cashAccountName(row.paymentAccount)} {row.note}{!!row.discountPaisa&&' · Discount Rs '+money(row.discountPaisa)}</div>)}</>:<>
+ {d.kind==='ledger'?<><b>{parties.get(d.rows[0].retailerId)?.name??d.rows[0].retailerId}</b>{d.rows.map(row=><div key={row.id}>{row.date} · {row.type} · Rs {money(row.amount)} {row.paymentAccount&&cashAccountName(row.paymentAccount)} {row.note}{row.type==='adjustment'&&' · '+adjustmentLabel(row.amount,false,row.pnl)}{!!row.discountPaisa&&' · Discount Rs '+money(row.discountPaisa)}</div>)}</>:<>
  <b>{d.date} · {d.kind} {'amount' in d&&'· Rs '+money(d.amount)}</b>
  <div>{'vendorId' in d&&(names.get(d.vendorId)??d.vendorId)} {'payment' in d&&d.payment}
  {d.kind==='move'&&(names.get(d.productId)??d.productId)+' · '+Math.abs(d.delta)+(d.delta>0?' pieces to office':' pieces to warehouse')}
  {d.kind==='bank-payment'&&'Albaraka · '+d.financeId}{d.kind==='handover'&&'Cash from staff · '+d.transferId}{d.kind==='transfer'&&cashAccountName(d.from)+' → '+cashAccountName(d.to)}
  {'account' in d&&(!('payment' in d)||d.payment==='cash')&&(' · '+(d.account==='staff'&&d.kind==='expense'?d.staffName:cashAccountName(d.account)))}</div>
- {'note' in d?d.note:d.kind==='expense'?d.categoryName+' · '+d.description:d.kind==='adjustment'?d.reason:''}</>}
+ {'note' in d?d.note:d.kind==='expense'?d.categoryName+' · '+d.description:d.kind==='adjustment'?d.reason+' · '+adjustmentLabel(d.amount,true,d.pnl):''}</>}
  {lines?.map(line=><div key={line.productId}>{names.get(line.productId)??line.name} · {line.quantityPieces} pcs · {line.stockLocation??'warehouse'} · Rs {money(line.amount)}</div>)}
  </>;
 }

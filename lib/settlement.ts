@@ -16,6 +16,6 @@ export function settlementTotals(entries:Entry[],expenses:Expense[]){expenses=ds
 export function reportMatches(report:SettlementReport|null,entries:Entry[],expenses:Expense[],handovers:Handover[]){expenses=dsrExpenses(expenses);return !!report&&JSON.stringify(Object.fromEntries(Object.entries(report.entryVersions).sort()))===JSON.stringify(Object.fromEntries(entries.map(e=>[e.id,entryStamp(e)]).sort()))&&JSON.stringify(Object.fromEntries(Object.entries(report.expenseVersions).sort()))===JSON.stringify(Object.fromEntries(expenses.map(e=>[e.id,expenseStamp(e)]).sort()))&&JSON.stringify([...report.handoverIds].sort())===JSON.stringify(handovers.filter(h=>report.handoverIds.includes(h.id)||!h.dsrRequestId||report.cashRequests?.[h.dsrRequestId]!==h.amount).map(h=>h.id).sort());}
 
 export function retailerDSREntries(entries:Entry[],directory:ReadonlyMap<string,Retailer>){
- return entries.filter(entry=>{const source=directory.get(entry.retailerId),root=directory.get(canonicalRetailerId(entry.retailerId,directory));return !!source&&!!root&&!source.accountType&&!root.accountType;});
+ return entries.filter(entry=>{const source=directory.get(entry.retailerId),root=directory.get(canonicalRetailerId(entry.retailerId,directory));return !!source&&!!root&&!root.deletedAt&&!source.accountType&&!root.accountType;});
 }
 export function onlineDSRReceipts(entries:Entry[],account:string){return entries.filter(e=>e.status!=='cancelled'&&isReceipt(e)&&e.paymentAccount===account&&account!=='cash');}

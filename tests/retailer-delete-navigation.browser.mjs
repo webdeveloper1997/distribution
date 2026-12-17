@@ -21,11 +21,14 @@ async function requestDelete(){
  await icon('More account actions');await until("document.querySelector('.account-tool-list')");
  await click('Delete retailer');await until("document.querySelector('#delete-retailer-title')");
 }
-for(const role of ['admin','accountant']){
+for(const role of ['admin']){
  await send('Page.navigate',{url:'about:blank'});
  await go('retailers',role,390);
  await openRetailer();const first=await evaluate("history.state.recoveryNavigation.screen.selected");
- await requestDelete();await click('Delete retailer');
+ await requestDelete();
+ assert.equal(await evaluate("document.querySelector('.delete-button').disabled"),true);
+ await evaluate("const field=document.querySelector('#delete-retailer-title').closest('section').querySelector('select');field.value='no';field.dispatchEvent(new Event('change',{bubbles:true}))");
+ await click('Delete retailer');
  await until("!document.querySelector('.detail-sheet')&&!document.querySelector('#delete-retailer-title')");
  assert.equal(await evaluate("!!globalThis.__qaStore.retailers.find(r=>r.id==="+JSON.stringify(first)+").deletedAt"),true);
  assert.equal(await evaluate("history.state.recoveryNavigation.screen.deletingRetailer"),false);

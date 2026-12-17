@@ -3,7 +3,9 @@ import {useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import {BarChart3,RefreshCw,CalendarDays,ChevronDown,UserRound} from 'lucide-react';
 import {addDays,today,daysBetween,type Entry,type Retailer} from '@/lib/ledger';
 import {hasAdminPermissions} from '@/lib/account-access';
-import {businessReport,discountReview,personalReport} from '@/lib/business-report';
+import {canonicalRetailerId} from '@/lib/retailer-merge';
+import {bookedAdjustment} from '@/lib/pnl';
+import {businessReport,personalReport} from '@/lib/business-report';
 import {reportGroup} from '@/lib/report-session';
 import {openBusinessReport,loadZicProducts} from '@/lib/business-reader';
 import {useAccount} from './auth-gate';
@@ -45,26 +47,29 @@ function Statement({r,split}:{r:Report;split:boolean}){
  <dl>{line('Sales after discounts',r.total.sold)}{line('Sales returns',-r.total.returned)}{line('Net sales',r.net,'pl-total')}</dl>
  <h4>Cost of goods sold</h4>
  <dl>{line('FIFO cost of sales',r.issues.length?null:-r.cost)}{line('Cost of returned goods',r.issues.length?null:r.restored)}
- {line('Gross profit',r.gross,split?'pl-result':'pl-total')}</dl>
- {!split&&<><h4>Operating expenses</h4><dl>{line('Approved expenses',-r.spend)}{line('Operating profit',r.result,'pl-result')}</dl></>}
+ {line('Gross profit',r.gross,'pl-total')}</dl>
+ {!split&&<><h4>Operating expenses</h4><dl>{line('Approved expenses',-r.spend)}{line('Operating profit',r.gross===null?null:r.gross-r.spend,'pl-total')}</dl></>}
+ <h4>Other gains and losses</h4>
+ <dl>{line('Receivable adjustments',r.accountEffect)}
+ {!split&&<>{line('Vendor adjustments',r.vendorEffect)}{line('Retailer write-offs',-r.writeOff)}{line('Confirmed incentives',r.incentives)}</>}
+ {line(split?'Channel result':'Net profit / loss',r.result,'pl-result')}</dl>
  {r.issues.length>0&&<p role="alert">Missing or mismatched costs for {r.issues.join(', ')}. Profit is withheld until reconciled.</p>}
- <p>{split?'Shared expenses and incentives appear in Combined.':'Before supplier incentives. Excludes financing principal and unclassified adjustments.'}</p>
+ <p>{split?'Shared expenses, vendor adjustments, write-offs and incentives appear in Combined.':'Invoice discounts are already deducted from sales. Balance-only corrections are excluded.'}</p>
  </section>;
 }
 function Results({r,view,channel='Combined',children}:{r:Report;view:string;channel?:Channel;children?:ReactNode}){
- const split=channel!=='Combined',review=discountReview(r.adjustments);
+ const split=channel!=='Combined',adjustments=r.adjustments.filter(bookedAdjustment);
  const t=r.total,team=[...r.team],products=[...r.products].sort((a,b)=>b[1].ml-a[1].ml);
  return <>
  {r.pending>0&&<p>{r.pending} pending records excluded.</p>}
  {view==='Results'&&<>
- <div className="biz-hero"><small>{split?channel+' · gross profit':'Operating profit · before incentives'}</small><strong>{rs(split?r.gross:r.result)}</strong>
+ <div className="biz-hero"><small>{split?channel+' · channel result':'Net profit / loss'}</small><strong>{rs(r.result)}</strong>
  <span>{r.gross!==null&&r.net>0?(100*r.gross/r.net).toFixed(2)+'% gross margin · ':''}{t.count} approved {t.count===1?'invoice':'invoices'}</span>
  <div className="biz-kpis"><span>Net sales<b>{rs(r.net)}</b></span><span>{split?'Net volume':'Gross profit'}<b>{split?litres(t.ml):rs(r.gross)}</b></span></div></div>
  {children}
  <article className="pl-card"><Statement r={r} split={split}/>
  <details><summary>Invoices and returns ({r.invoices.length})</summary>{r.invoices.map(e=><div className="biz-line" key={e.id}><span>{e.date} · {e.number||e.type}</span><b>{rs(e.type==='sale-return'?-e.amount:e.amount)}</b></div>)}</details>
- {review.count>0&&<p role="alert">{review.count} balance reductions labelled “Dis” or “Discount” total {rs(review.amount)}. They are outside profit and loss. Check whether any are additional sales discounts.</p>}
- <details><summary>Adjustments to review ({r.adjustments.length})</summary>{r.adjustments.map(e=><div className="biz-line" key={e.id}><span>{e.date} · {e.note}</span><b>{rs(e.amount)}</b></div>)}</details>
+ {adjustments.length>0&&<details><summary>Receivable adjustments ({adjustments.length})</summary>{adjustments.map(e=><div className="biz-line" key={e.id}><span>{e.date} · {e.note}</span><b>{rs(e.amount)}</b></div>)}</details>}
  </article>
  {!split&&<Bars title="Expenses by category" rows={[...r.categories].sort((a,b)=>b[1]-a[1])}/>}</>}
  {view==='Team'&&<>
@@ -85,7 +90,7 @@ function Results({r,view,channel='Combined',children}:{r:Report;view:string;chan
 }
 export default function BusinessAnalytics({credit,entries=[],status,directory}:{directory:Map<string,Retailer>;credit?:ReactNode;entries?:Entry[];status?:string}){
  const {profile,scope}=useAccount();
- if(!hasAdminPermissions(profile.role))return <Personal key={scope+profile.role} entries={entries} status={status} uid={profile.uid} zic={profile.role==='zic-salesperson'}>{credit}</Personal>;
+ if(!hasAdminPermissions(profile.role))return <Personal key={scope+profile.role} entries={entries.filter(e=>!directory.get(canonicalRetailerId(e.retailerId,directory))?.deletedAt)} status={status} uid={profile.uid} zic={profile.role==='zic-salesperson'}>{credit}</Personal>;
  return <Dashboard key={scope+profile.role} credit={credit} history={entries} directory={directory} status={status}/>;
 }
 function Dashboard({credit,history,directory,status}:{credit?:ReactNode;history:Entry[];directory:Map<string,Retailer>;status?:string}){

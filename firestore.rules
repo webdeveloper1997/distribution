@@ -1172,9 +1172,9 @@ service cloud.firestore {
   }
   function legacyCreationFields(data,managed) {
    return data.keys().hasAll(['retailerId','type','amount','note','date','dueDate','createdAt','createdBy','createdRole','status'])
-    && data.keys().hasOnly(['cashCustody','discountPaisa','createdName','retailerId','type','amount','note','goodsDelivered','paymentAccount','date','dueDate','createdAt','createdBy','createdRole','status','previousNote','baseNotes','number','itemsJson','customerBalanceBefore','customerBalanceAfter','balanceBefore','balanceAfter','tradeOperationId'])
+    && data.keys().hasOnly(['pnl','cashCustody','discountPaisa','createdName','retailerId','type','amount','note','goodsDelivered','paymentAccount','date','dueDate','createdAt','createdBy','createdRole','status','previousNote','baseNotes','number','itemsJson','customerBalanceBefore','customerBalanceAfter','balanceBefore','balanceAfter','tradeOperationId'])
     && data.status == (managed ? 'approved' : 'pending') && data.type in ['recovery','sale','cash-sale','adjustment','note-change']
-    && (data.type != 'adjustment' || managed) && data.amount is int && data.amount <= 10000000000 && data.note is string
+    && (!('pnl' in data) || data.type == 'adjustment' && data.pnl is bool) && (data.type != 'adjustment' || managed) && data.amount is int && data.amount <= 10000000000 && data.note is string
     && data.date is string && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && validCreditDue(data) && data.createdAt is string
     && (data.type == 'note-change' ? (
      !managed && data.amount == 0 && data.note.size() <= 20000
@@ -1435,7 +1435,7 @@ service cloud.firestore {
     && (d.payment == 'cash' || d.account == '') && (d.kind != 'payment' || d.payment == 'cash');
   }
   function vendorAdjustmentFields(d,prior,uid,time,name) {
-   return d.keys().hasOnly(['vendorId','kind','amount','date','note','balanceBefore','balanceAfter','createdBy','createdName','createdAt'])
+   return d.get('pnl',false) is bool && d.keys().hasOnly(['pnl','vendorId','kind','amount','date','note','balanceBefore','balanceAfter','createdBy','createdName','createdAt'])
     && d.kind == 'adjustment' && prior.get('deleted',false) == false && d.createdBy == uid && d.createdName == name && d.createdAt == time
     && d.note is string && d.note.size() <= 1000 && d.note.matches('^[\\s\\S]*\\S[\\s\\S]*$')
     && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && d.date >= prior.get('openingDate','2026-11-28')

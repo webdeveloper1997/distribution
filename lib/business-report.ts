@@ -1,3 +1,4 @@
+import {bookedAdjustment} from './pnl';
 import {itemSalesSummary} from './dsr-item-sales';
 import type {Entry} from './ledger';
 import type {TradeLine} from './stock-trade';
@@ -7,7 +8,7 @@ export type CatalogRow={brandId:string;volumeMl:number|null;name:string;kind:str
 export type Spend={categoryName:string;amount:number;status:string};
 export type Purchase={kind:string;items?:TradeLine[];vendorId:string};
 export type ReportInput={
- attribution?:Map<string,string>;entries:Entry[];expenses:Spend[];costs:Map<string,CostRow>;catalog:Map<string,CatalogRow>;
+ vendorEffect?:number;writeOff?:number;incentives?:number;attribution?:Map<string,string>;entries:Entry[];expenses:Spend[];costs:Map<string,CostRow>;catalog:Map<string,CatalogRow>;
  purchases:Purchase[];customers:Set<string>;staff:Map<string,string>;
 };
 const metrics=()=>({sold:0,returned:0,received:0,ml:0,zic:0,bought:0,zicBought:0,count:0});
@@ -73,7 +74,9 @@ export function businessReport(data:ReportInput){
   spend+=x.amount;categories.set(x.categoryName,(categories.get(x.categoryName)||0)+x.amount);
  }
  const net=total.sold-total.returned,gross=issues.length?null:net-cost+restored;
- return {total,team,products,productNames,categories,issues,adjustments,invoices,cost,restored,spend,pending,unknown,unknownBrand,net,gross,result:gross===null?null:gross-spend};
+ const accountEffect=adjustments.filter(bookedAdjustment).reduce((sum,e)=>sum+e.amount,0);
+ const {vendorEffect=0,writeOff=0,incentives=0}=data;
+ return {accountEffect,vendorEffect,writeOff,incentives,total,team,products,productNames,categories,issues,adjustments,invoices,cost,restored,spend,pending,unknown,unknownBrand,net,gross,result:gross===null?null:gross-spend+accountEffect+vendorEffect-writeOff+incentives};
 }
 
 export function personalReport(entries:Entry[],uid:string,month:string,allowed?:Set<string>){
@@ -95,10 +98,4 @@ export function personalReport(entries:Entry[],uid:string,month:string,allowed?:
   }
  }
  return {received,sales,volumes,unverified};
-}
-
-// Notes are only review hints. Never reclassify postings based on free text.
-export function discountReview(adjustments:Entry[]){
- const rows=adjustments.filter(e=>e.type==='adjustment'&&e.status==='approved'&&!e.offsetId&&e.amount<0&&/^(dis|discount)$/i.test(e.note?.trim()??''));
- return {count:rows.length,amount:rows.reduce((n,e)=>n-e.amount,0)};
 }
