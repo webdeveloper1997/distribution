@@ -6,14 +6,14 @@ import {LockKeyhole,LogIn,RefreshCw} from 'lucide-react';
 import {app,auth,db,firebaseProjectId,useFirebaseEmulators} from '@/lib/firebase';
 import {accountProfile,accountStorageScope,authErrorMessage,selectedAccountKey,type AccountProfile} from '@/lib/account-access';
 import {readMemberCache,saveMemberCache} from '@/lib/ledger-cache';
-import {testProfile} from '@/lib/test-workspace-model';
+import {TEST_ACCOUNT_VIEWS,testProfile} from '@/lib/test-workspace-model';
 import {signInAccount,signOutAccount} from '@/lib/auth-actions';
 
 type Session={testing?:boolean;profile:AccountProfile;scope:string;offline:boolean;signOut:()=>Promise<void>};
 const SessionContext=createContext<Session|null>(null);
 export function useAccount(){const session=useContext(SessionContext);if(!session)throw Error('An approved account is required.');return session;}
 export function TestSession({run,role,children}:{run:string;role:AccountProfile['role'];children:ReactNode}){const session=useAccount();return <SessionContext.Provider value={{...session,testing:true,scope:session.scope+':testing:'+run,profile:{...session.profile,role,name:testProfile(session.profile.uid,role).name}}}>{children}</SessionContext.Provider>;}
-export function AccountMenu(){const {profile,offline,testing}=useAccount();return <div className="account-menu"><span><strong>{profile.role==='admin'&&!testing?'Muhammad':profile.name}</strong><small className={offline?'connection-status offline':'connection-status'} role="status" aria-live="polite">{offline?'Offline':'Online'}</small></span></div>;}
+export function AccountMenu(){const {profile,offline,testing}=useAccount();return <div className="account-menu"><span><strong>{testing?TEST_ACCOUNT_VIEWS[profile.role].name+' (Test)':profile.role==='admin'?'Muhammad':profile.name}</strong><small className={offline?'connection-status offline':'connection-status'} role="status" aria-live="polite">{offline?'Offline':'Online'}</small></span></div>;}
 export default function AuthGate({children}:{children:ReactNode}){
  const [profile,setProfile]=useState<AccountProfile|null>(null),[ready,setReady]=useState(false),[message,setMessage]=useState(''),[busy,setBusy]=useState(false),[offline,setOffline]=useState(false);
  const leaving=useRef(false);

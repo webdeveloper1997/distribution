@@ -110,3 +110,5 @@ DSR excludes the wallet portion of a received split handover from physical cash.
 Cash handovers display as cards across staff handovers, DSR cash receipts and wallet deposit reviews. Split handovers show the cash and wallet amounts separately.
 
 Cash handovers, DSR cash receipt requests and wallet deposits share one list sorted by business date and recording time.
+
+The Test view picker displays the real role equivalents by name. These are previews of an isolated test account. Use the preloaded incoming Hassan handover to practise accepting a transfer as Tajammul.

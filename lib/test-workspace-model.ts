@@ -12,6 +12,12 @@ export function testPrefix({uid,run}:TestLocation){
  return `testWorkspaces/${uid}/runs/${run}`;
 }
 export function testScope(scope:string,run:string){return `${scope}:testing:${run}`;}
+export const TEST_ACCOUNT_VIEWS={
+ admin:{name:'Muhammad',roleLabel:'Admin'},
+ accountant:{name:'Imran',roleLabel:'Accountant'},
+ salesman:{name:'Tajammul',roleLabel:'Salesperson'},
+ 'zic-salesperson':{name:'Hassan',roleLabel:'ZIC representative'}
+} satisfies Record<AccountRole,{name:string;roleLabel:string}>;
 export function testProfile(uid:string,role:AccountRole){return {uid,name:role==='admin'?'Test Admin':role==='accountant'?'Test Accountant':'Test Salesperson',email:'testing@example.test',active:true,role};}
 export function testFixtures(uid:string){
  const profile=testProfile(uid,'admin'),date=today(),stamp=new Date().toISOString();
