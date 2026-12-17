@@ -135,3 +135,4 @@
 .pl-sheet .pl-total[data-negative=true] dd{color:#9b3425}
 .biz .pl-sheet p{margin-top:13px;font-size:12px}
 .biz .pl-card summary{font-size:13px;color:#36594e}
+.biz .summary-time{font-size:12px;line-height:1.4;margin:0;color:#47665b;text-align:right}

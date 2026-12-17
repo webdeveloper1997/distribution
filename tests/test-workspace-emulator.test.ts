@@ -288,3 +288,33 @@ test('analytics reads only relevant windows, preserves totals, and refreshes ext
  await put('expenses/test-cost',{date:'2026-12-02',status:'approved',categoryName:'Fuel',amount:400});
  assert.equal(divide(await open().load('Core',[],new Map()),'Oil').report.result,600);
 });
+
+test('stored statements reconcile, refresh after edits and restrict access by role',async()=>{
+ const {loadSummary}=await import('../lib/summary-store');
+ const c=await fixture(),from='2026-12-01',to='2026-12-17',o={from,to,history:[],directory:new Map(),uid:c.uid,admin:true};
+ const key='analyticsSummaries/'+from+'_'+to;
+ const bill=(version:number,status:string,amount:number)=>owner(c.prefix+'/expenses/internet','PATCH',{version,status,amount,date:from,categoryName:'Internet'});
+ await bill(1,'approved',300);
+ const first=await loadSummary(c.db,o);
+ assert.equal(first.summary.Company.spend,300);
+ assert.equal(first.mode,'rebuilt');
+ const second=await loadSummary(c.db,o);
+ assert.equal(second.mode,'stored');
+ assert.deepEqual(second.summary,first.summary);
+ await bill(2,'approved',600);
+ assert.equal((await loadSummary(c.db,o)).summary.Oil.spend,600);
+ await bill(3,'cancelled',600);
+ assert.equal((await loadSummary(c.db,o)).summary.Oil.spend,0);
+ const record=await read(c,key);
+ assert.equal(record.version,3);
+ await assert.rejects(updateDoc(businessDoc(c.db,key),{version:2,at:serverTimestamp()}),denied);
+ await owner(c.prefix+'/'+key,'PATCH',{...record,body:'invalid'});
+ assert.equal((await loadSummary(c.db,o)).mode,'rebuilt');
+ await changeTestRole(c.db,c,'accountant');
+ assert.ok(await read(c,key));
+ await assert.rejects(updateDoc(businessDoc(c.db,key),{version:5,at:serverTimestamp()}),denied);
+ for(const role of ['salesman','zic-salesperson'] as const){
+  await changeTestRole(c.db,c,role);
+  await assert.rejects(read(c,key),denied);
+ }
+});

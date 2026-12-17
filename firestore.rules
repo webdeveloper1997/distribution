@@ -1442,6 +1442,13 @@ service cloud.firestore {
     && d.amount is int && d.amount != 0 && d.amount >= -10000000000 && d.amount <= 10000000000
     && d.balanceBefore == prior.balancePaisa && d.balanceAfter == d.balanceBefore+d.amount;
   }
+  function vendorOpeningMatch(v,d,id) {
+   return v.openingEntryId == id && v.openingBalancePaisa == d.amount && v.openingDate == d.date && v.balancePaisa == d.balanceAfter;
+  }
+  function vendorOffsetFields(d,j,id,uid,time) {
+    return d.offsetId == id && d.kind == 'offset' && j.secondKind == 'vendor' && d.vendorId == j.second && d.date == j.date && j.createdAt == time
+     && d.createdBy == uid && d.createdAt == time && d.amount == j.delta && d.balanceAfter == -j.secondBefore+j.delta;
+  }
   match /vendorEntries/{id} {
    function validVendorAdvance(d) {
     let balance=get(pathVendors(d.vendorId)).data.balancePaisa;
@@ -1451,8 +1458,7 @@ service cloud.firestore {
    function offsetVendor(documentId) {
     let d=request.resource.data;
     let j=getAfter(pathPartyOffsets(documentId)).data;
-    return d.offsetId == documentId && d.kind == 'offset' && j.secondKind == 'vendor' && d.vendorId == j.second && d.date == j.date && j.createdAt == request.time
-     && d.createdBy == request.auth.uid && d.createdAt == request.time && d.amount == j.delta && d.balanceAfter == -j.secondBefore+j.delta
+    return vendorOffsetFields(d,j,documentId,request.auth.uid,request.time)
      && get(pathVendors(d.vendorId)).data.balancePaisa == -j.secondBefore
      && getAfter(pathVendors(d.vendorId)).data.lastEntryId == documentId;
    }
@@ -1464,10 +1470,7 @@ service cloud.firestore {
    allow read: if administrator();
    allow create: if accountActivityOwner() && vendorOpeningEntryFields(request.resource.data,id,request.auth.uid,request.time)
     && (!exists(pathVendors(request.resource.data.vendorId)) || !('openingEntryId' in get(pathVendors(request.resource.data.vendorId)).data))
-    && getAfter(pathVendors(request.resource.data.vendorId)).data.openingEntryId == id
-    && getAfter(pathVendors(request.resource.data.vendorId)).data.openingBalancePaisa == request.resource.data.amount
-    && getAfter(pathVendors(request.resource.data.vendorId)).data.openingDate == request.resource.data.date
-    && getAfter(pathVendors(request.resource.data.vendorId)).data.balancePaisa == request.resource.data.balanceAfter;
+    && vendorOpeningMatch(getAfter(pathVendors(request.resource.data.vendorId)).data,request.resource.data,id);
    allow create: if accountActivityOwner() && vendorTransactionFields(request.resource.data,request.auth.uid,request.time)
     && getAfter(pathVendors(request.resource.data.vendorId)).data.lastEntryId == id
     && request.resource.data.balanceAfter == get(pathVendors(request.resource.data.vendorId)).data.balancePaisa
@@ -1639,13 +1642,18 @@ service cloud.firestore {
 
   // Management annotations are separate from the financial journals.
   // Default deny applies to all omitted operations, including delete.
+  function analyticsFields(d,version,uid,time,summary) {
+   return d.by == uid && d.at == time && d.version == version && d.body is string
+    && (summary ? d.keys().hasOnly(['body','version','by','at','hash']) && d.hash is string && d.hash.size() == 64 && d.body.size() <= 700000
+     : d.keys().hasOnly(['body','version','by','at']) && d.body.size() <= 60000);
+  }
   match /analyticsPlans/{id} {
    allow read: if administrator();
-   allow create,update: if accountActivityOwner()
-    && request.resource.data.keys().hasOnly(['body','version','by','at'])
-    && request.resource.data.by == request.auth.uid && request.resource.data.at == request.time
-    && request.resource.data.body is string && request.resource.data.body.size() <= 60000
-    && request.resource.data.version == (resource == null ? 1 : resource.data.version + 1);
+   allow create,update: if accountActivityOwner() && analyticsFields(request.resource.data,resource == null ? 1 : resource.data.version+1,request.auth.uid,request.time,false);
+  }
+  match /analyticsSummaries/{id} {
+   allow read: if administrator();
+   allow create,update: if accountActivityOwner() && analyticsFields(request.resource.data,resource == null ? 1 : resource.data.version+1,request.auth.uid,request.time,true);
   }
   // BEGIN GENERATED TEST WORKSPACE RULES
   function testOwner(owner) {
@@ -2428,8 +2436,7 @@ service cloud.firestore {
    function offsetVendor(documentId) {
     let d=request.resource.data;
     let j=getAfter(pathPartyOffsets(documentId)).data;
-    return d.offsetId == documentId && d.kind == 'offset' && j.secondKind == 'vendor' && d.vendorId == j.second && d.date == j.date && j.createdAt == request.time
-     && d.createdBy == request.auth.uid && d.createdAt == request.time && d.amount == j.delta && d.balanceAfter == -j.secondBefore+j.delta
+    return vendorOffsetFields(d,j,documentId,request.auth.uid,request.time)
      && get(pathVendors(d.vendorId)).data.balancePaisa == -j.secondBefore
      && getAfter(pathVendors(d.vendorId)).data.lastEntryId == documentId;
    }
@@ -2441,10 +2448,7 @@ service cloud.firestore {
    allow read: if (administrator()) && testRunActive();
    allow create: if (accountActivityOwner() && vendorOpeningEntryFields(request.resource.data,id,request.auth.uid,request.time)
     && (!exists(pathVendors(request.resource.data.vendorId)) || !('openingEntryId' in get(pathVendors(request.resource.data.vendorId)).data))
-    && getAfter(pathVendors(request.resource.data.vendorId)).data.openingEntryId == id
-    && getAfter(pathVendors(request.resource.data.vendorId)).data.openingBalancePaisa == request.resource.data.amount
-    && getAfter(pathVendors(request.resource.data.vendorId)).data.openingDate == request.resource.data.date
-    && getAfter(pathVendors(request.resource.data.vendorId)).data.balancePaisa == request.resource.data.balanceAfter) && testRunActive();
+    && vendorOpeningMatch(getAfter(pathVendors(request.resource.data.vendorId)).data,request.resource.data,id)) && testRunActive();
    allow create: if (accountActivityOwner() && vendorTransactionFields(request.resource.data,request.auth.uid,request.time)
     && getAfter(pathVendors(request.resource.data.vendorId)).data.lastEntryId == id
     && request.resource.data.balanceAfter == get(pathVendors(request.resource.data.vendorId)).data.balancePaisa
@@ -2513,11 +2517,11 @@ service cloud.firestore {
   // Default deny applies to all omitted operations, including delete.
   match /analyticsPlans/{id} {
    allow read: if (administrator()) && testRunActive();
-   allow create,update: if (accountActivityOwner()
-    && request.resource.data.keys().hasOnly(['body','version','by','at'])
-    && request.resource.data.by == request.auth.uid && request.resource.data.at == request.time
-    && request.resource.data.body is string && request.resource.data.body.size() <= 60000
-    && request.resource.data.version == (resource == null ? 1 : resource.data.version + 1)) && testRunActive();
+   allow create,update: if (accountActivityOwner() && analyticsFields(request.resource.data,resource == null ? 1 : resource.data.version+1,request.auth.uid,request.time,false)) && testRunActive();
+  }
+  match /analyticsSummaries/{id} {
+   allow read: if (administrator()) && testRunActive();
+   allow create,update: if (accountActivityOwner() && analyticsFields(request.resource.data,resource == null ? 1 : resource.data.version+1,request.auth.uid,request.time,true)) && testRunActive();
   }
 
    }

@@ -13,7 +13,7 @@ function snapshotDoc(row:Row,ref:Ref){return {id:row.id,ref:{name:ref.name,id:ro
 function compare(a:Row,b:Row,orders:any[]){for(const order of orders){const av=order.field==='__name__'?a.id:a[order.field],bv=order.field==='__name__'?b.id:b[order.field];const result=av<bv?-1:av>bv?1:0;if(result)return result*(order.direction==='desc'?-1:1);}return 0;}
 function result(ref:Ref,fromCache=false):any{
  if(ref.id){const row=rows(ref.name).find(r=>r.id===ref.id);return row?snapshotDoc(row,ref):{id:ref.id,exists:()=>false,data:()=>undefined,metadata:{fromCache,hasPendingWrites:state.pending}};}
- const constraints=ref.constraints||[];let found=rows(ref.name).filter(row=>constraints.filter(c=>c.kind==='where'||c.kind==='or').every(function matches(c:any):boolean{return c.kind==='or'?c.filters.some(matches):c.operator==='=='?(c.field==='__name__'?row.id:row[c.field])===c.value:c.operator==='in'?c.value.includes(c.field==='__name__'?row.id:row[c.field]):c.operator==='array-contains'?(row[c.field]||[]).includes(c.value):c.operator==='array-contains-any'?(row[c.field]||[]).some((value:unknown)=>c.value.includes(value)):false;}));
+ const constraints=ref.constraints||[];let found=rows(ref.name).filter(row=>constraints.filter(c=>c.kind==='where'||c.kind==='or').every(function matches(c:any):boolean{return c.kind==='or'?c.filters.some(matches):c.operator==='>='?row[c.field]>=c.value:c.operator==='<='?row[c.field]<=c.value:c.operator==='=='?(c.field==='__name__'?row.id:row[c.field])===c.value:c.operator==='in'?c.value.includes(c.field==='__name__'?row.id:row[c.field]):c.operator==='array-contains'?(row[c.field]||[]).includes(c.value):c.operator==='array-contains-any'?(row[c.field]||[]).some((value:unknown)=>c.value.includes(value)):false;}));
  const orders=constraints.filter(c=>c.kind==='order');if(!orders.some(c=>c.field==='__name__'))orders.push({field:'__name__',direction:orders.at(-1)?.direction||'asc'});
  found=found.filter(row=>orders.every(c=>c.field==='__name__'||row[c.field]!==undefined)).sort((a,b)=>compare(a,b,orders));
  const cursor=constraints.find(c=>c.kind==='cursor');if(cursor){const row={...cursor.value.data(),id:cursor.value.id};found=found.filter(r=>compare(r,row,orders)>0);}
@@ -59,3 +59,11 @@ export function writeBatch(){const operations:{ref:Ref;data:any;replace:boolean;
 export async function runTransaction(_db:unknown,fn:any){const operations:{ref:Ref;data:any;replace:boolean;create?:boolean}[]=[];const value=await fn({get:async(ref:Ref)=>result(ref),set:(ref:Ref,data:any,options?:{merge?:boolean})=>operations.push({ref,data,replace:!options?.merge,create:true}),update:(ref:Ref,data:any)=>operations.push({ref,data,replace:false})});if(env.__qaTransactionDelay)await new Promise(resolve=>setTimeout(resolve,env.__qaTransactionDelay));if(state.failNext){state.failNext=false;throw Error('Simulated transaction rejection');}for(const op of operations)apply(op.ref,op.data,op.replace,op.create);for(const name of new Set(operations.map(op=>op.ref.name)))emit(name);return value;}
 export async function deleteDoc(ref:Ref){(env.__qaDeleteCalls||=[]).push(ref);if(env.__qaDeleteError)throw Error(env.__qaDeleteError);store()[ref.name]=rows(ref.name).filter(row=>row.id!==ref.id);emit(ref.name);}
 export function reset(){state.collections={};state.reads=[];state.subscriptions=[];state.pending=false;state.failNext=false;state.userId='qa-admin';state.beforeRead=undefined;listeners.clear();}
+
+export const count=()=>({field:''});
+export const sum=(field:string)=>({field});
+export async function getAggregateFromServer(ref:Ref,spec:Record<string,{field:string}>){
+ const {docs}=await get(ref);
+ return {data:()=>Object.fromEntries(Object.entries(spec).map(([key,{field}])=>[key,
+  field?docs.reduce((total:number,d:any)=>total+(Number(d.data()[field])||0),0):docs.length]))};
+}

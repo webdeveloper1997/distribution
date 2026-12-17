@@ -178,3 +178,32 @@ test('failed cash reads never produce a zero balance report or poison the retry'
  await session.load('Cash',[],new Map());
  assert.equal(count,2);
 });
+
+import {buildSummary,encodeSummary,decodeSummary} from '../lib/analytics-summary';
+test('saved reports preserve all channel, volume, cost and credit figures without duplicating ledger notes',()=>{
+ const d=fixture();
+ d.plans=[{id:'admin-scheme-q',version:1,plan:{type:'scheme',terms:scheme}}];
+ const s=buildSummary(d),body=encodeSummary(s);
+ assert.deepEqual(decodeSummary(body,d.history),s);
+ assert.throws(()=>decodeSummary(body,[]));
+ const corrupt=JSON.parse(body);
+ corrupt.Oil.net++;
+ assert.throws(()=>decodeSummary(JSON.stringify(corrupt),d.history));
+});
+test('pending differences and archive status stay separate from confirmed capital',()=>{
+ const d=fixture();
+ d.directory.set('c',{id:'c',name:'Shop',opening:[0,0,0,0],asOf:'2026-11-28',deletedAt:'2026-12-05'} as Retailer);
+ d.history.push({...sale,date:'2026-12-03',id:'pending',type:'recovery',status:'pending',amount:500});
+ const row=insights(d).customers[0];
+ assert.deepEqual([row.balance,row.pendingDelta,row.archived],[900,-500,true]);
+ d.costs.get('s')!.entryId='other';
+ assert.equal(insights(d).customers[0].profit,null);
+});
+
+import {discountReview} from '../lib/business-report';
+test('discount hints exclude offsets and unapproved postings without changing expenses or profit',()=>{
+ const row={...sale,type:'adjustment' as const,amount:-300,note:' Dis '};
+ const list=[row,{...row,note:'Discount'},{...row,offsetId:'offset'},{...row,status:'pending' as const},{...row,amount:500}];
+ assert.deepEqual(discountReview(list),{amount:600,count:2});
+ assert.equal(row.amount,-300);
+});

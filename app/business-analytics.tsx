@@ -1,19 +1,22 @@
 'use client';
-import {useEffect,useMemo,useState,type ReactNode} from 'react';
+import {useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import {BarChart3,RefreshCw,CalendarDays,ChevronDown,UserRound} from 'lucide-react';
 import {addDays,today,daysBetween,type Entry,type Retailer} from '@/lib/ledger';
 import {hasAdminPermissions} from '@/lib/account-access';
-import {businessReport,personalReport} from '@/lib/business-report';
+import {businessReport,discountReview,personalReport} from '@/lib/business-report';
 import {reportGroup} from '@/lib/report-session';
 import {openBusinessReport,loadZicProducts} from '@/lib/business-reader';
 import {useAccount} from './auth-gate';
-import {oilChannels,divide,type Source} from '@/lib/management';
+import {loadSummary} from '@/lib/summary-store';
+import type {Summary} from '@/lib/analytics-summary';
+import {db} from '@/lib/firebase';
+import {type Source} from '@/lib/management';
 import {Management,DivisionSummary,CreditImpact} from './management';
 import {Bars,Lines,rs,litres} from './report-ui';
 import './business-analytics.css';
 
 type Report=ReturnType<typeof businessReport>;
-type Channels=ReturnType<typeof oilChannels>;
+type Channels={Combined:Report;Distribution:Report;Wholesale:Report};
 type Channel=keyof Channels;
 const choices:Channel[]=['Combined','Distribution','Wholesale'];
 function Comparison({reports,select}:{reports:Channels;select:(c:Channel)=>void}){
@@ -49,7 +52,7 @@ function Statement({r,split}:{r:Report;split:boolean}){
  </section>;
 }
 function Results({r,view,channel='Combined',children}:{r:Report;view:string;channel?:Channel;children?:ReactNode}){
- const split=channel!=='Combined';
+ const split=channel!=='Combined',review=discountReview(r.adjustments);
  const t=r.total,team=[...r.team],products=[...r.products].sort((a,b)=>b[1].ml-a[1].ml);
  return <>
  {r.pending>0&&<p>{r.pending} pending records excluded.</p>}
@@ -60,6 +63,7 @@ function Results({r,view,channel='Combined',children}:{r:Report;view:string;chan
  {children}
  <article className="pl-card"><Statement r={r} split={split}/>
  <details><summary>Invoices and returns ({r.invoices.length})</summary>{r.invoices.map(e=><div className="biz-line" key={e.id}><span>{e.date} · {e.number||e.type}</span><b>{rs(e.type==='sale-return'?-e.amount:e.amount)}</b></div>)}</details>
+ {review.count>0&&<p role="alert">{review.count} balance reductions labelled “Dis” or “Discount” total {rs(review.amount)}. They are outside profit and loss. Check whether any are additional sales discounts.</p>}
  <details><summary>Adjustments to review ({r.adjustments.length})</summary>{r.adjustments.map(e=><div className="biz-line" key={e.id}><span>{e.date} · {e.note}</span><b>{rs(e.amount)}</b></div>)}</details>
  </article>
  {!split&&<Bars title="Expenses by category" rows={[...r.categories].sort((a,b)=>b[1]-a[1])}/>}</>}
@@ -85,27 +89,51 @@ export default function BusinessAnalytics({credit,entries=[],status,directory}:{
  return <Dashboard key={scope+profile.role} credit={credit} history={entries} directory={directory} status={status}/>;
 }
 function Dashboard({credit,history,directory,status}:{credit?:ReactNode;history:Entry[];directory:Map<string,Retailer>;status?:string}){
+ const {profile}=useAccount();
  const [channel,setChannel]=useState<Channel>('Combined'),[editing,edit]=useState(false);
- const [division,setDivision]=useState('Oil');
+ const [division,setDivision]=useState<'Oil'|'Supply'|'Company'>('Oil');
  const now=today(),start=now.slice(0,8)+'01';
  const [view,setView]=useState('Results'),[from,setFrom]=useState(start),[to,setTo]=useState(now);
- const [period,setPeriod]=useState({from:start,to:now});
+ const [period,setPeriod]=useState({from:start,to:now,force:false});
+ const [revision,refresh]=useState(0);
+ const refreshed=useRef<typeof period|null>(null);
  const session=useMemo(()=>openBusinessReport(period.from,period.to),[period]);
- const group=reportGroup(view);
- const [result,setResult]=useState<{session:typeof session;group:string;report?:Source;error?:string}>();
+ const group=['Results','Team','Litres'].includes(view)?'Summary':reportGroup(view);
+ const synced=status==='All changes synced';
+ const signal=group==='Summary'?history:null;
+ const [result,setResult]=useState<{session:typeof session;group:string;report?:Source;summary?:Summary;checked?:string;mode?:string;error?:string}>();
+ useEffect(()=>{
+  if(group!=='Summary')return;
+  const check=()=>{if(document.visibilityState==='visible')refresh(n=>n+1);};
+  document.addEventListener('visibilitychange',check);
+  return()=>document.removeEventListener('visibilitychange',check);
+ },[group]);
  useEffect(()=>{
   if(group==='Credit')return;
+  if(group==='Summary'&&!synced){
+   setResult(undefined);
+   return;
+  }
   let active=true;
-  session.load(group,history,directory).then(report=>{
-   if(active)setResult({session,group,report});
+  const force=period.force&&refreshed.current!==period;
+  const request=group==='Summary'
+   ?loadSummary(db,{...period,history,directory,uid:profile.uid,admin:profile.role==='admin',force}).then(({summary,mode})=>({
+    summary,mode,checked:new Date().toLocaleTimeString('en-GB',{timeZone:'Asia/Karachi',hour:'2-digit',minute:'2-digit'})
+   }))
+   :session.load(group,history,directory).then(report=>({report}));
+  request.then(data=>{
+   if(active){
+    if(group==='Summary')refreshed.current=period;
+    setResult({session,group,...data});
+   }
   }).catch(e=>{if(active)setResult({session,group,error:e.message});});
   return()=>{active=false;};
- },[session,group]);
+ },[session,group,signal,group==='Summary'&&synced,revision]);
  const current=result?.session===session&&result.group===group?result:undefined;
- const error=current?.error;
+ const error=current?.error,summary=current?.summary;
  const d=current?.report?session.current({...current.report,history,directory}):undefined;
  const valid=from&&to&&from<=to&&to<=now&&daysBetween(from,to)<93;
- const channels=d&&division==='Oil'&&view==='Results'?oilChannels(d):null;
+ const channels=summary&&division==='Oil'&&view==='Results'?{Combined:summary.Oil,Distribution:summary.Distribution,Wholesale:summary.Wholesale}:null;
  const label=(date:string)=>new Date(date+'T00:00:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'2-digit',timeZone:'UTC'});
  return <section className="biz" aria-label="Business analytics">
  <div className="biz-toolbar">
@@ -114,23 +142,24 @@ function Dashboard({credit,history,directory,status}:{credit?:ReactNode;history:
  {view!=='Credit'&&<button className="biz-range" aria-expanded={editing} onClick={()=>edit(!editing)}><CalendarDays size={16}/>{label(period.from)} – {label(period.to)}</button>}
  </div>
  {view==='Credit'?credit:<>
- {['Results','Team','Litres','Customers'].includes(view)&&<div className="biz-tabs" role="group" aria-label="Business">{['Oil','Supply','Company'].map(s=><button key={s} aria-pressed={division===s} onClick={()=>setDivision(s)}>{s}</button>)}</div>}
+ {['Results','Team','Litres','Customers'].includes(view)&&<div className="biz-tabs" role="group" aria-label="Business">{(['Oil','Supply','Company'] as const).map(s=><button key={s} aria-pressed={division===s} onClick={()=>setDivision(s)}>{s}</button>)}</div>}
  {division==='Oil'&&view==='Results'&&<div className="biz-channels" role="group" aria-label="Oil channel">{choices.map(c=><button key={c} aria-pressed={channel===c} onClick={()=>setChannel(c)}>{c}</button>)}</div>}
  {view==='Targets'||view==='Cash'?<p>Uses the saved scheme dates or today’s balances. Open the date range to refresh.</p>:null}
- {editing&&<article className="biz-dates"><div className="biz-tabs">{[['Today',now],['Last 7 days',addDays(now,-6)],['This month',start]].map(([name,date])=><button key={name} onClick={()=>{setFrom(date);setTo(now);setPeriod({from:date,to:now});edit(false);}}>{name}</button>)}</div>
- <form onSubmit={e=>{e.preventDefault();if(valid){setPeriod({from,to});edit(false);}}}>
+ {editing&&<article className="biz-dates"><div className="biz-tabs">{[['Today',now],['Last 7 days',addDays(now,-6)],['This month',start]].map(([name,date])=><button key={name} onClick={()=>{setFrom(date);setTo(now);setPeriod({from:date,to:now,force:false});edit(false);}}>{name}</button>)}</div>
+ <form onSubmit={e=>{e.preventDefault();if(valid){setPeriod({from,to,force:from===period.from&&to===period.to});edit(false);}}}>
  <label>From<input required type="date" max={now} value={from} onChange={e=>setFrom(e.target.value)}/></label>
  <label>Through<input required type="date" max={now} value={to} onChange={e=>setTo(e.target.value)}/></label>
  <button disabled={!valid} className="primary"><RefreshCw size={15}/> {from===period.from&&to===period.to?'Refresh':'Apply'}</button></form>
  {!valid&&<p>Choose up to 93 days ending today or earlier.</p>}
  </article>}
  {period.from<'2026-12-01'&&<p>Before 1 December 2026, history may be incomplete.</p>}
- {error?<p role="alert">Report unavailable. {error} Use Refresh to retry.</p>:d?<>{status!=='All changes synced'&&<p role="alert">Ledger sync incomplete. Balances and historical activity may be partial. {status}</p>}
- {['Results','Team','Litres'].includes(view)?<>
- {view==='Results'&&division==='Company'&&<DivisionSummary d={d}/>}
- <Results r={channels?channels[channel]:divide(d,division).report} view={view} channel={channels?channel:'Combined'}>
+ {group==='Summary'&&!synced?<p role="status">Waiting for a complete ledger before calculating results. {status}</p>:error?<p role="alert">Report unavailable. {error} Use Refresh to retry.</p>:summary||d?<>{status!=='All changes synced'&&<p role="alert">Ledger sync incomplete. Balances and historical activity may be partial. {status}</p>}
+ {summary?<>
+ <p className="summary-time">{current?.mode==='stored'?'Verified saved report':'Calculated from records'} · {current?.checked} PKT</p>
+ {view==='Results'&&division==='Company'&&<DivisionSummary summary={summary}/>}
+ <Results r={channels?channels[channel]:summary[division]} view={view} channel={channels?channel:'Combined'}>
  {channels&&channel==='Combined'&&<Comparison reports={channels} select={setChannel}/>}</Results>
- {view==='Results'&&(!channels||channel==='Combined')&&<CreditImpact d={d} division={division}/>}</>:<Management key={view+period.from+period.to} view={view} d={d} division={division} update={plans=>{
+ {view==='Results'&&(!channels||channel==='Combined')&&<CreditImpact summary={summary} division={division}/>}</>:d&&<Management key={view+period.from+period.to} view={view} d={d} division={division} update={plans=>{
   session.update(plans);
   setResult(prev=>prev?.session===session?{...prev}:prev);
  }}/>}</>:<p role="status">Checking approved transactions…</p>}

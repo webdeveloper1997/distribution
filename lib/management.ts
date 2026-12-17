@@ -1,6 +1,6 @@
 import {z} from 'zod';
 import {businessReport,type ReportInput,type Spend,type Purchase} from './business-report';
-import {addDays,creditLedger,daysBetween,type Entry,type Retailer} from './ledger';
+import {addDays,creditLedger,ledger,daysBetween,type Entry,type Retailer} from './ledger';
 import {canonicalRetailerId} from './retailer-merge';
 import type {InventoryProduct} from './inventory';
 import {productBook} from './trade-stock';
@@ -121,14 +121,15 @@ export function insights(d:Source){
   if(e.type==='recovery'){a.recovery+=e.amount;continue;}
   const refund=e.type==='sale-return',c=d.costs.get(e.id),v=refund?c?.cogsReversalPaisa:c?.costPaisa;
   a.sales+=refund?-e.amount:e.amount;
-  if(v===undefined||(refund?c?.revenueReversalPaisa:c?.revenuePaisa)!==e.amount)a.missing=true;
+  if(!c||c.entryId!==e.id||v===undefined||!Number.isSafeInteger(v)||v<0||(refund?c?.revenueReversalPaisa:c?.revenuePaisa)!==e.amount)a.missing=true;
   else a.cost+=refund?-v:v;
   if(!(tags.get('e'+e.id)?.wholesale??d.customers.has(e.retailerId))&&!refund)
    for(const l of e.items||[])ordinary.set(l.productId,(ordinary.get(l.productId)||0)+l.quantityPieces);
  }
  const customers=[...d.directory.values()].filter(r=>!r.mergedInto).map(r=>{
   const a=people.get(r.id),b=creditLedger(r,records.get(r.id)||[],d.now,d.directory);
-  return {name:r.name,id:r.id,balance:b.balance,overdue:b.overdue,sales:a?.sales??0,recovery:a?.recovery??0,profit:a?.missing?null:(a?.sales??0)-(a?.cost??0)};
+  const pendingDelta=ledger(r,records.get(r.id)||[],d.now,d.directory).balance-b.balance;
+  return {name:r.name,id:r.id,archived:!!r.deletedAt,pendingDelta,balance:b.balance,overdue:b.overdue,sales:a?.sales??0,recovery:a?.recovery??0,profit:a?.missing?null:(a?.sales??0)-(a?.cost??0)};
  });
  const days=1+daysBetween(d.from,d.to);
  const approved=d.entries.filter(e=>e.status==='approved'&&!e.itemsInvalid);
@@ -138,10 +139,10 @@ export function insights(d:Source){
   const c=d.costs.get(e.id);
   if(e.type==='sale-return'&&e.returnInfo){
    const id=e.returnInfo.productId;
-   if(c?.cogsReversalPaisa===undefined)missing.add(id);
+   if(!c||c.entryId!==e.id||c.revenueReversalPaisa!==e.amount||c.cogsReversalPaisa===undefined||!Number.isSafeInteger(c.cogsReversalPaisa)||c.cogsReversalPaisa<0)missing.add(id);
    else expensesByItem.set(id,(expensesByItem.get(id)||0)-c.cogsReversalPaisa);
   }else if(e.type==='sale'||e.type==='cash-sale'){
-   if(!c?.allocations?.length||c.allocations.reduce((a,x)=>a+x.costPaisa,0)!==c.costPaisa){
+   if(!c?.allocations?.length||c.entryId!==e.id||c.revenuePaisa!==e.amount||c.allocations.some(a=>!Number.isSafeInteger(a.costPaisa)||a.costPaisa<0)||c.allocations.reduce((a,x)=>a+x.costPaisa,0)!==c.costPaisa){
     for(const l of e.items||[])missing.add(l.productId);
    }else for(const l of c.allocations)expensesByItem.set(l.productId,(expensesByItem.get(l.productId)||0)+l.costPaisa);
   }

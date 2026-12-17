@@ -1,8 +1,10 @@
 'use client';
 import {useEffect,useRef,useState,type ReactNode} from 'react';
+import {usePreview} from './transaction-approvals';
 import {useAccount} from './auth-gate';
 import {savePlan} from '@/lib/business-reader';
-import {allocations,capital,divide,incentive,profitBridge,insights,terms,type Plan,type Saved,type Scheme,type Source} from '@/lib/management';
+import type {Summary} from '@/lib/analytics-summary';
+import {allocations,capital,divide,incentive,insights,terms,type Plan,type Saved,type Scheme,type Source} from '@/lib/management';
 import {daysBetween,money} from '@/lib/ledger';
 import {Bars,Lines,litres,rs} from './report-ui';
 
@@ -156,17 +158,21 @@ function Portfolio({d,view,division}:{d:Source;view:string;division:string}){
   <Table heads={['Product','Pieces','Stock Rs','Net sold','Gross Rs','Last sale','Days left','Order pcs']} rows={list.map(p=>[p.name,p.pieces,p.value===null?'Review':money(p.value),p.net,p.gross===null?'Review':money(p.gross),p.last||'Unknown',p.cover===null?'—':p.cover.toFixed(1),/taxx/i.test(p.brand+' '+p.name)?'Clearance':!p.sold||!Number.isFinite(lead)?'—':Math.max(0,Math.ceil(p.sold*lead/(1+daysBetween(d.from,d.to)))-p.pieces)])}/>
   </article><Bars title="Largest stock investments" rows={list.filter(p=>p.value).slice(0,8).map(p=>[p.name,p.value!])}/></>;
  }
- const list=customers.filter(c=>match(c.name)&&(filter==='Overdue'?c.overdue>0:filter==='Loss'?(c.profit??0)<0:!!(c.sales||c.recovery||c.balance))).sort((a,b)=>b.sales-a.sales);
+ const archived=customers.filter(c=>c.archived&&c.balance>0);
+ const list=customers.filter(c=>match(c.name)&&(filter==='Archived'?c.archived:filter==='Active'?!c.archived:filter==='Pending'?c.pendingDelta!==0:filter==='Overdue'?c.overdue>0:filter==='Loss'?(c.profit??0)<0:!!(c.sales||c.recovery||c.balance||c.pendingDelta))).sort((a,b)=>b.sales-a.sales);
  return <><article><h3>Customer contribution</h3>
  <p>Sales less returns and FIFO cost for {division}. Balances and overdue amounts use the full shared ledger today, including advances, offsets and merged accounts. Opening ages are estimates.</p>
- <div className="biz-fields">{find}<Select label="Show" value={filter} set={setFilter} options={options(['All','Overdue','Loss'])}/></div>
- <Table heads={['Customer','Sales','Gross profit','Margin','Collected','Balance','Overdue']} rows={list.map(c=>[c.name,money(c.sales),c.profit===null?'Review':money(c.profit),c.profit===null||c.sales<=0?'—':(100*c.profit/c.sales).toFixed(1)+'%',money(c.recovery),money(c.balance),money(c.overdue)])}/>
+ <p>Confirmed balances exclude pending transactions. The pending column shows their effect on the account screen. {archived.length} archived accounts still owe {rs(archived.reduce((n,c)=>n+c.balance,0))}.</p>
+ <div className="biz-fields">{find}<Select label="Show" value={filter} set={setFilter} options={options(['All','Active','Archived','Pending','Overdue','Loss'])}/></div>
+ <Table heads={['Customer','Sales','Gross profit','Margin','Collected','Confirmed','Pending ±','Overdue']} rows={list.map(c=>[c.name+(c.archived?' · Archived':''),money(c.sales),c.profit===null?'Review':money(c.profit),c.profit===null||c.sales<=0?'—':(100*c.profit/c.sales).toFixed(1)+'%',money(c.recovery),money(c.balance),money(c.pendingDelta),money(c.overdue)])}/>
  </article><Bars title="Largest gains and losses" rows={list.filter(c=>c.profit).sort((a,b)=>Math.abs(b.profit!)-Math.abs(a.profit!)).slice(0,8).map(c=>[c.name,c.profit!])}/>
- <Bars title="Largest overdue balances" rows={list.filter(c=>c.overdue>0).sort((a,b)=>b.overdue-a.overdue).slice(0,8).map(c=>[c.name,c.overdue])}/></>;
+ <Bars title="Largest overdue balances" rows={list.filter(c=>c.overdue>0).sort((a,b)=>b.overdue-a.overdue).slice(0,8).map(c=>[c.name+(c.archived?' · Archived':''),c.overdue])}/></>;
 }
 
 type Flow=Extract<Plan,{type:'flow'}>;
 function Cash({d,save}:Editor){
+ const pending=usePreview().vendors;
+ const direction=(amount:number)=>amount===0?'Settled':rs(Math.abs(amount))+(amount<0?' advance':' payable');
  const {customers,stock}=insights(d),worth=stock.reduce((a,p)=>a+(p.value||0),0),c=capital(d,customers,worth);
  const initial:Flow={type:'flow',title:'',date:d.now,direction:'Out',amount:0,certain:true,closed:false};
  const [f,set]=useState(initial),[id,edit]=useState('');
@@ -176,6 +182,10 @@ function Cash({d,save}:Editor){
  <article><h3>Working capital</h3>
  <Lines rows={[[ 'Cash and banks',d.cash],['Receivables',c.receivable],['Priced inventory',worth],['Supplier advances',c.prepaid],['Vendor payables',-c.payable],['Customer advances',-c.advances]]}/>
  <p>Excludes private assets, unpriced stock, credit notes and financing. Trade balances include verified openings. Bank maturities are included in the forecast below.</p></article>
+ <article><details><summary>Vendor balances</summary>
+ <p>Working capital uses confirmed balances. The last column includes pending accountant transactions.</p>
+ <Table heads={['Vendor','Confirmed','Including pending']} rows={d.vendors.filter(v=>v.balancePaisa||pending.get(v.id)).map(v=>[v.name,direction(v.balancePaisa),direction(v.balancePaisa+(pending.get(v.id)??0))])}/>
+ </details></article>
  <article><h3>Cash forecast · from {d.now}</h3>
  <Table heads={['Days','Firm in','Out','Conservative','With likely receipts']} rows={c.forecast.map(x=>[x.days,money(x.incoming),money(x.outgoing),money(x.closing),money(x.closing+x.likely)])}/>
  <p>Cumulative open plans including overdue items and dated outstanding bank facilities. Enter planned customer receipts, vendor payments, salaries and rent below. Avoid duplicating bank maturities. Close plans once posted.</p>
@@ -197,9 +207,9 @@ function Cash({d,save}:Editor){
  </article></>;
 }
 
-export function DivisionSummary({d}:{d:Source}){
- return <article><h3>Business comparison</h3><Table heads={['Division','Net sales','Gross','Expenses','Result']} rows={['Oil','Supply','Company'].map(n=>{
-  const r=divide(d,n).report;return [n,money(r.net),r.gross===null?'Review':money(r.gross),money(r.spend),r.result===null?'Review':money(r.result)];
+export function DivisionSummary(props:{d:Source}|{summary:Summary}){
+ return <article><h3>Business comparison</h3><Table heads={['Division','Net sales','Gross','Expenses','Result']} rows={(['Oil','Supply','Company'] as const).map(n=>{
+  const r='summary' in props?props.summary[n]:divide(props.d,n).report;return [n,money(r.net),r.gross===null?'Review':money(r.gross),money(r.spend),r.result===null?'Review':money(r.result)];
  })}/><p>Unassigned transactions default to Oil. The company counts each transaction once.</p></article>;
 }
 type Job=Extract<Plan,{type:'order'}>;
@@ -239,7 +249,7 @@ function Supply({d,save}:Editor){
   const {input,report:r}=divide(d,id);
   return <details key={id}><summary>{j.title} · {j.date} · {rs(r.result)}</summary>
   <p>{d.directory.get(j.customer)?.name} · {d.vendors.find(v=>v.id===j.vendor)?.name} · selected period</p>
-  <Lines rows={[[ 'Purchases',input.purchases.reduce((a,p)=>a+p.amount,0)],['Net sales',r.net],['FIFO gross profit',r.gross],['Expenses',r.spend],['Result',r.result],['Recoveries',r.total.received],['Vendor payments',d.purchases.filter(p=>p.date>=d.from&&p.date<=d.to&&tags.get('v'+p.id)?.job===id&&(p.kind==='payment'||p.kind==='purchase'&&p.payment==='cash')).reduce((a,p)=>a+p.amount,0)]]}/>
+  <Lines rows={[[ 'Purchases',input.purchases.filter(p=>p.kind==='purchase').reduce((a,p)=>a+p.amount,0)],['Net sales',r.net],['FIFO gross profit',r.gross],['Expenses',r.spend],['Result',r.result],['Recoveries',r.total.received],['Vendor payments',d.purchases.filter(p=>p.date>=d.from&&p.date<=d.to&&tags.get('v'+p.id)?.job===id&&(p.kind==='payment'||p.kind==='purchase'&&p.payment==='cash')).reduce((a,p)=>a+p.amount,0)]]}/>
   <Action run={()=>{choose(id);setJob(j);}}>Edit order</Action></details>;
  })}
  </article>
@@ -282,11 +292,9 @@ export function Management({d,view,division,update}:{d:Source;view:string;divisi
  return <>{view==='Supply'?<Supply {...props}/>:view==='Targets'?<Targets {...props}/>:view==='Cash'?<Cash {...props}/>:<Portfolio d={d} view={view} division={division}/>}
  {(message||error)&&<p className="biz-msg" role={error?'alert':'status'}>{error||message}</p>}</>;
 }
-export function CreditImpact({d,division}:{d:Source;division:string}){
- if(division==='Supply'||!d.plans.some(x=>x.plan.type==='scheme'))return null;
- const result=divide(d,division).report.result;
- if(result===null)return null;
- const b=profitBridge(d);
+export function CreditImpact({summary,division}:{summary:Summary;division:'Oil'|'Supply'|'Company'}){
+ const result=summary[division].result,b=summary.credit;
+ if(division==='Supply'||!b||result===null)return null;
  return <article><h3>Supplier credit impact</h3>
  <Lines rows={[[ 'Matched confirmed credit on sales',b.confirmed],['Result with matched credit',result+b.confirmed],['Conditional credit on sales',b.conditional],['If all open targets qualify',result+b.confirmed+b.conditional]]}/>
  <p>Purchase schemes use sold FIFO lots only. Unmatched opening stock and prior claims are excluded. Projections assume one scheme per eligible sale. {b.unmatched>0?'Confirmed amounts need reconciliation before allocation.':''}</p></article>;

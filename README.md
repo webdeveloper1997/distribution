@@ -70,3 +70,7 @@ Only admins can add assets, edit their names and current values, or confirm a sa
 ### Analytics read scope
 
 Each dashboard mount, account or role change, and each Apply or Refresh starts a separate in-memory report session. The initial management report reads six collections plus the existing invoice cost batches. Vendor dates cover the selected dates and extend to the earliest start and latest end of saved purchase schemes. Targets also reads all purchases once for arbitrary edits, merging them by document ID. Team loads staff names. Supply, Targets and Cash share vendor details. Cash alone loads cash and bank accounts. Switching views reuses the session. The separate live ledger still supplies historical aging. Use Refresh for a new server snapshot after external changes. No persistent summary cache or extra Firestore writes are required.
+
+### Verified shared summaries
+
+Results, Team and Litres now share a verified, admin-published copy for each selected range. This supersedes the session-only behavior for those three views. An unchanged copy can be reused by either admin or the accountant. A new or invalidated copy uses the full calculation. Select the same date range and press Refresh to force a source read. The active ledger and pending balances remain separate. See [analytics design, reconciliation and limitations](docs/analytics-summaries.md).

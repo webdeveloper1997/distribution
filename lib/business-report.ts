@@ -96,3 +96,9 @@ export function personalReport(entries:Entry[],uid:string,month:string,allowed?:
  }
  return {received,sales,volumes,unverified};
 }
+
+// Notes are only review hints. Never reclassify postings based on free text.
+export function discountReview(adjustments:Entry[]){
+ const rows=adjustments.filter(e=>e.type==='adjustment'&&e.status==='approved'&&!e.offsetId&&e.amount<0&&/^(dis|discount)$/i.test(e.note?.trim()??''));
+ return {count:rows.length,amount:rows.reduce((n,e)=>n-e.amount,0)};
+}
