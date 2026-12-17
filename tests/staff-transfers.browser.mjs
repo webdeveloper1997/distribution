@@ -13,13 +13,13 @@ async function go(screen,role='admin',width=390,height=844){await send('Emulatio
 
 async function fill(selector,value){await evaluate(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});Object.getOwnPropertyDescriptor(e.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype,'value').set.call(e,${JSON.stringify(value)});e.dispatchEvent(new Event('input',{bubbles:true}));})()`);}
 async function select(selector,value){await evaluate(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('change',{bubbles:true}));})()`);}
-async function cardButton(id,label){await evaluate(`(()=>{const cards=[...document.querySelectorAll('.staff-transfer-card')],row=globalThis.__qaStore.staffCashTransfers.find(r=>r.id===${JSON.stringify(id)});const card=cards.find(c=>c.querySelector('.staff-transfer-top>b').textContent==='PKR '+new Intl.NumberFormat('en-PK',{maximumFractionDigits:2}).format(row.amount/100)&&c.textContent.includes(row.recipientName));const b=[...card.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(label)});if(!b)throw Error('Missing action');b.click();})()`);}
+async function cardButton(id,label){await evaluate(`(()=>{const card=[...document.querySelectorAll('[data-handover-id]')].find(c=>c.dataset.handoverId===${JSON.stringify(id)});const b=[...card.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(label)});if(!b)throw Error('Missing action');b.click();})()`);}
 for(const width of [320,390]){
  for(const role of ['admin','accountant','salesman','zic-salesperson']){
-  await go('staff-transfers',role,width);await until("document.querySelector('.staff-transfer-card')");
+  await go('staff-transfers',role,width);await until("document.querySelector('.cash-handover-card')");
   assert(await evaluate("document.documentElement.scrollWidth<=innerWidth+2"));
   if(role==='zic-salesperson'){
-   const acknowledged=await evaluate("[...document.querySelectorAll('.staff-transfer-card.received button')].map(b=>b.textContent.trim())");assert.deepEqual(acknowledged,['History']);
+   const acknowledged=await evaluate("[...document.querySelectorAll('.cash-handover-card.received button')].map(b=>b.textContent.trim())");assert.deepEqual(acknowledged,['History']);
    await click('Hand over cash');await until("document.querySelector('[aria-label=\"Cash recipient\"]')");
    assert.equal(await evaluate("document.querySelector('[aria-label=\"Cash recipient\"]').options.length"),3);
    await select('[aria-label="Cash recipient"]','handover-tajammul');await fill('[aria-label="Handover amount"]','200');await click('Submit handover');await until("!document.querySelector('.staff-transfer-dialog')");
@@ -32,12 +32,12 @@ for(const width of [320,390]){
    assert.equal(await evaluate("globalThis.__qaStore.staffCashTransfers.find(r=>r.id==="+JSON.stringify(id)+").status"),'received');
    const value=await evaluate(role==='salesman'?"globalThis.__qaStore.staffCashAccounts.find(w=>w.id==='fixture-user').balance":"globalThis.__qaStore.cashAccounts.find(w=>w.id==='cash').balance");
    assert.equal(value,role==='salesman'?70000:110000);
-   assert(await evaluate("[...document.querySelectorAll('.staff-transfer-card.received button')].every(b=>b.textContent.trim()!=='Edit')"));
+   assert(await evaluate("[...document.querySelectorAll('.cash-handover-card.received button')].every(b=>b.textContent.trim()!=='Edit')"));
   }else{
    await cardButton('0000000000003-received','Edit');await fill('[aria-label="Handover amount"]','60');await fill('[aria-label="Handover correction reason"]','Count reconciled');await click('Save changes');await until("!document.querySelector('.staff-transfer-dialog')");
    const row=await evaluate("globalThis.__qaStore.staffCashTransfers.find(r=>r.id==='0000000000003-received')");assert.equal(row.amount,6000);assert.equal(row.receivedAmount,5000);assert.equal(row.lastActorName,'Muhammad');
   }
-  await evaluate("document.querySelector('.staff-transfer-card button:last-child').click()");await until("document.querySelector('[aria-label=\"Handover history\"]')");
+  await evaluate("document.querySelector('[data-handover-id] button:last-child').click()");await until("document.querySelector('[aria-label=\"Handover history\"]')");
   assert.match(await evaluate("document.querySelector('.staff-transfer-events').innerText"),/Hassan|Tajammul|Imran|Muhammad/);
   await evaluate("document.querySelector('[aria-label=\"Close cash handover\"]').click()");
   assert(await evaluate("document.documentElement.scrollWidth<=innerWidth+2"));

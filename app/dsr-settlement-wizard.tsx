@@ -26,6 +26,7 @@ import {ExpensePanel} from './expenses';
 import ApprovedDSR from './approved-dsr';
 import {publishDSR,publishApprovedDay} from '@/lib/publish-dsr';
 import OnlineReceiptDetails from './dsr-online-receipts';
+import CashHandoverCard from './cash-handover-card';
 import {WalletDeposit} from './staff-transfers';
 import type {StaffTransfer} from '@/lib/staff-transfers';
 import DSROnlineSummary from './dsr-online-summary';
@@ -100,11 +101,11 @@ export default function DSRSettlementWizard({entries,directory,ready,ledgerLoade
  {step==='online'&&<><p className="dsr-step-help">Check the payment in each account, then confirm that account separately.</p>{onlineIds.map(id=>{const selected=pendingOnline.filter(e=>e.paymentAccount===id),receiptCount=onlineDSRReceipts(dayEntries,id).length,walletAmount=walletRows.filter(row=>(row.walletDeposit??row.walletRequestedAccount)===id).reduce((sum,row)=>sum+(row.walletAmount??0),0);return <article className={'dsr-channel-card '+(!selected.length?'confirmed':'')} key={id}><span className="dsr-channel-icon"><Building2 size={23}/></span><button type="button" className="dsr-channel-summary" aria-label={'View receipts in '+cashAccountName(id)} onClick={()=>setOnlineAccount(id)}><h3>{cashAccountName(id)}</h3><strong>Rs {money(totals.online[id]??0)}</strong>{walletAmount>0&&<small>Staff wallet deposits · Rs {money(walletAmount)}</small>}<small>{selected.length?selected.length+' receipts to confirm':'No pending receipts'}</small><span>View {receiptCount} {receiptCount===1?'receipt':'receipts'}</span></button><button className={selected.length?'primary small':'dsr-confirmed-label'} disabled={!!banks[id]||(!connected&&(!Object.keys(banks).length||!navigator.onLine))||!selected.length} onClick={()=>setConfirmation({title:'Confirm '+cashAccountName(id),message:`Confirm ${selected.length} receipts in ${cashAccountName(id)}?`,bank:true,action:async()=>confirmBank(id,selected)})}>{banks[id]|| (selected.length?'Confirm':<><Check size={16}/>Done</>)}</button></article>;})}{totals.unassigned>0&&<p className="dsr-step-help">Rs {money(totals.unassigned)} in older receipts has no recorded payment account.</p>}<article className="dsr-cash-card"><Wallet size={22}/><h3>Staff cash after expenses</h3><div className="dsr-cash-expected"><span>To verify for {date}</span><strong>Rs {money(cashTotal)}</strong></div>{cashRows.map(row=><div className="dsr-cash-received" key={row.staffId}><span>{staffName(row.staffId)}</span><b>Rs {money(row.amount)}</b></div>)}{!!cashTotal&&<p className="dsr-step-help">After you verify, confirm physical receipt in Cash handovers.</p>}</article></>}
   {step==='online'&&walletRows.length>0&&<section className="settlement-section" aria-label="Staff wallet deposits">
   <h2>Staff wallet deposits</h2>
-  {walletRows.map(row=><article className="review-card" key={row.id}>
-   <strong>{row.walletDeposit||row.walletRequestedAccount?cashAccountName(row.walletDeposit??row.walletRequestedAccount??undefined):'Staff wallet'} · Rs {money(row.walletAmount??0)}</strong>
-   <p>Collected in cash · {row.recipientName}’s wallet · {row.walletDeposit?'Confirmed':row.walletRequestedAccount?'Awaiting confirmation':'Awaiting deposit'}</p>
-   {!row.walletDeposit&&<button type="button" className="secondary" disabled={!connected} onClick={()=>setWalletDeposit(row)}>Confirm wallet deposit</button>}
-  </article>)}
+  <div className="staff-transfer-list">{walletRows.map(row=><CashHandoverCard key={row.id} name={row.recipientName+'’s wallet'}
+   context={(row.walletDeposit||row.walletRequestedAccount?cashAccountName(row.walletDeposit??row.walletRequestedAccount??undefined):'Staff wallet')+' · Collected in cash'}
+   amount={row.walletAmount??0} tone={row.walletDeposit?'received':'pending'}
+   status={row.walletDeposit?'Confirmed':row.walletRequestedAccount?'Awaiting confirmation':'Awaiting deposit'}
+   actions={!row.walletDeposit&&<button type="button" className="secondary" disabled={!connected} onClick={()=>setWalletDeposit(row)}>Confirm wallet deposit</button>}/>)}</div>
  </section>}
  {walletDeposit&&<WalletDeposit row={walletDeposit} onClose={()=>setWalletDeposit(null)} onSaved={()=>setWalletDeposit(null)}/>}
  {step==='report'&&<ApprovedDSR date={date} onReview={()=>go('entries')}/>}

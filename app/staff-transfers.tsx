@@ -13,6 +13,7 @@ import {confirmWalletDeposit,writeStaffTransfer} from '@/lib/staff-transfer-writ
 import {cashTransferRecipient,type StaffTransfer,type TransferInput} from '@/lib/staff-transfers';
 import {CASH_ACCOUNTS} from '@/lib/cash-accounts';
 import {WalletDepositInbox} from './my-wallet';
+import CashHandoverCard from './cash-handover-card';
 import DSRCashInbox from './dsr-cash-inbox';
 import {useAccount} from './auth-gate';
 import {useTagDialog} from './tag-chooser';
@@ -65,16 +66,17 @@ export default function StaffTransfers(){
  {!data.ready&&<p className="quiet">{data.loaded?'Saved handovers · connect to make changes.':'Loading handovers…'}</p>}
  <div className="staff-transfer-list">{data.rows.map(row=>{
   const canEdit=row.status!=='cancelled'&&!(row.status==='received'&&row.walletAmount)&&(profile.role==='admin'||row.status==='pending'&&row.senderId===profile.uid),canReceive=row.status==='pending'&&row.recipientId===profile.uid&&profile.role===(row.recipientKind==='staff'?'salesman':'accountant');
-  return <article className={'staff-transfer-card '+row.status} key={row.id}>
-   <div className="staff-transfer-top"><span className="staff-transfer-icon"><ArrowLeftRight size={22}/></span><div><strong>{row.senderName} → {row.recipientName}</strong><small>{row.date} · {row.recipientKind==='cash'?'Cash in hand':'Staff cash'}</small></div><b className={row.status==='pending'?'pending-balance':row.status==='received'?'verified-balance':''}>PKR {money(row.amount)}</b></div>
-   <span className={'staff-transfer-status '+row.status}>{row.status==='pending'?'Awaiting receipt':row.status==='received'?'Received':'Cancelled'}</span>
+  return <CashHandoverCard key={row.id} handoverId={row.id} name={row.senderName+' → '+row.recipientName}
+   context={row.date+' · '+(row.recipientKind==='cash'?'Cash in hand':row.walletAmount?'Cash and wallet':'Staff cash')}
+   amount={row.amount} tone={row.status}
+   status={row.status==='pending'?'Awaiting receipt':row.status==='received'?'Received':'Cancelled'}
+   details={<>
    <p className="staff-transfer-proof">Submitted by {row.createdBy===row.senderId?row.senderName:'Admin on behalf of '+row.senderName} · {time(row.createdAt)}</p>
    {row.status==='received'&&<p className="staff-transfer-proof">Received by {row.receivedName} · {time(row.receivedAt)}{row.receivedAmount!==row.amount&&<> · Acknowledged PKR {money(row.receivedAmount??0)}</>}</p>}
    {row.status==='received'&&row.lastReason&&<p className="staff-transfer-proof">Admin correction by {row.lastActorName} · {row.lastReason}</p>}
-   {!!row.walletAmount&&<p className="staff-transfer-proof">Cash PKR {money(row.amount-row.walletAmount)} · Staff wallet PKR {money(row.walletAmount)}{row.status==='received'&&(row.walletDeposit?' · Deposited to '+CASH_ACCOUNTS.find(a=>a.id===row.walletDeposit)?.name:row.walletRequestedAccount?' · Sent to '+CASH_ACCOUNTS.find(a=>a.id===row.walletRequestedAccount)?.name+' · Awaiting confirmation':' · Awaiting company deposit')}</p>}
+   {!!row.walletAmount&&<><dl className="cash-handover-split"><div><dt>Physical cash</dt><dd>Rs {money(row.amount-row.walletAmount)}</dd></div><div><dt>Staff wallet</dt><dd>Rs {money(row.walletAmount)}</dd></div></dl><p className="staff-transfer-proof">{row.status==='received'&&(row.walletDeposit?'Deposited to '+CASH_ACCOUNTS.find(a=>a.id===row.walletDeposit)?.name:row.walletRequestedAccount?'Sent to '+CASH_ACCOUNTS.find(a=>a.id===row.walletRequestedAccount)?.name+' · Awaiting confirmation':'Awaiting company deposit')}</p></>}
    {row.note&&<p className="staff-transfer-note">{row.note}</p>}
-   <div className="staff-transfer-actions"> {profile.role==='admin'&&row.status==='received'&&!!row.walletAmount&&!row.walletDeposit&&<button className="primary small" disabled={!data.ready} onClick={()=>setDeposit(row)}>Confirm wallet deposit</button>}{canReceive&&<button className="primary small" disabled={!data.ready} onClick={()=>setReceiving(row)}><ArrowDownLeft size={17}/>{row.walletAmount?'Confirm handover':'Receive cash'}</button>}{canEdit&&<button className="secondary small" disabled={!data.ready} onClick={()=>setEditing(row)}>Edit</button>}{canEdit&&row.status==='pending'&&<button className="text-button" disabled={!data.ready} onClick={()=>setCancelling(row)}>Cancel</button>}<button className="text-button" onClick={()=>setHistory(row)}><History size={16}/>History</button></div>
-  </article>;
+  </>} actions={<> {profile.role==='admin'&&row.status==='received'&&!!row.walletAmount&&!row.walletDeposit&&<button className="primary small" disabled={!data.ready} onClick={()=>setDeposit(row)}>Confirm wallet deposit</button>}{canReceive&&<button className="primary small" disabled={!data.ready} onClick={()=>setReceiving(row)}><ArrowDownLeft size={17}/>{row.walletAmount?'Confirm handover':'Receive cash'}</button>}{canEdit&&<button className="secondary small" disabled={!data.ready} onClick={()=>setEditing(row)}>Edit</button>}{canEdit&&row.status==='pending'&&<button className="text-button" disabled={!data.ready} onClick={()=>setCancelling(row)}>Cancel</button>}<button className="text-button" onClick={()=>setHistory(row)}><History size={16}/>History</button></>}/>;
  })}</div>
  {data.loaded&&!data.rows.length&&<div className="empty"><ArrowLeftRight size={28}/><p>No cash handovers.</p></div>}
  {data.more&&<button className="secondary full" onClick={data.loadMore}>Show more handovers</button>}

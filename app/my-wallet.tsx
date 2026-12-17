@@ -10,6 +10,7 @@ import {staffCashSummary} from '@/lib/staff-cash-summary';
 import {isLegacyStaffCash} from '@/lib/staff-cash-effects';
 import type {Expense,StaffCash} from '@/lib/expenses';
 import {useStaffDirectory} from '@/lib/use-staff-directory';
+import CashHandoverCard from './cash-handover-card';
 import {useAccount} from './auth-gate';
 
 const destinations=CASH_ACCOUNTS.filter(a=>a.id==='muhammad-easypaisa'||a.id.startsWith('albaraka'));
@@ -101,10 +102,7 @@ export function WalletDepositInbox(){
  return <section className="staff-transfer-list" aria-label="Wallet deposits">
   <h2>Wallet deposits</h2>
   {error&&<p className="alert" role="alert">{error}</p>}
-  {rows.map(row=><article className="staff-transfer-card" key={row.id}>
-   <strong>{staff.find(p=>p.uid===row.owner)?.name??'Staff'} · PKR {money(row.amount)}</strong>
-   <p>{cashAccountName(row.account)}</p>
-   <form onSubmit={async e=>{
+  {rows.map(row=><CashHandoverCard key={row.id} name={staff.find(p=>p.uid===row.owner)?.name??'Staff'} amount={row.amount} context={cashAccountName(row.account)} status="Awaiting deposit confirmation" details={<form onSubmit={async e=>{
     e.preventDefault();if(busy)return;
     const fields=new FormData(e.currentTarget);
     const reject=(e.nativeEvent as SubmitEvent).submitter?.getAttribute('value')==='reject';
@@ -122,7 +120,6 @@ export function WalletDepositInbox(){
     <label>Payment reference<input name="reference" maxLength={100} required/></label>
     <button className="primary" disabled={!!busy}>Confirm receipt</button>
     <button type="submit" className="secondary" value="reject" formNoValidate disabled={!!busy}>Reject transfer</button>
-   </form>
-  </article>)}
+   </form>}/>) }
  </section>;
 }

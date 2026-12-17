@@ -1,10 +1,11 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
-import {Wallet} from 'lucide-react';
+
 import {collection,limit,onSnapshot,orderBy,query,where} from '@/lib/firestore';
 import {db} from '@/lib/firebase';
 import {money} from '@/lib/ledger';
 import {answerDSRCash,type DSRCashRequest} from '@/lib/dsr-cash-requests';
+import CashHandoverCard from './cash-handover-card';
 import {useAccount} from './auth-gate';
 import {useTagDialog} from './tag-chooser';
 
@@ -43,17 +44,18 @@ export default function DSRCashInbox(){
    <h2>Cash verified in DSR</h2>
    {[...byDate].map(([date,items])=><section key={date} aria-label={'DSR '+date}>
     <div className="dsr-cash-inbox-date"><strong>{date}</strong><b>PKR {money(items.reduce((sum,row)=>sum+row.amount,0))}</b></div>
-    {items.map(row=><article className="staff-transfer-card pending" key={row.id}>
-     <div className="staff-transfer-top"><span className="staff-transfer-icon"><Wallet size={21}/></span><div><strong>{row.staffName}</strong><small>Verified by {row.approvedName}</small></div><b>PKR {money(row.amount)}</b></div>
-     <span className="staff-transfer-status pending">{row.status==='not-received'?'Not received yet':'Awaiting receipt'}</span>
-     <div className="staff-transfer-actions">
+    <div className="staff-transfer-list">{items.map(row=><CashHandoverCard key={row.id} name={row.staffName}
+     context={'DSR '+row.date+' · Verified by '+row.approvedName} amount={row.amount}
+     status={row.status==='not-received'?'Not received yet':'Awaiting receipt'} actions={<>
       <button className="primary small" disabled={!ready||offline} onClick={()=>{setError('');setSelected({row,approve:true});}}>Approve</button>
       {row.status==='pending'&&<button className="secondary small" disabled={!ready||offline} onClick={()=>{setError('');setSelected({row,approve:false});}}>Reject</button>}
-     </div>
-    </article>)}
+     </>}/>)}</div>
    </section>)}
   </div>}
-  {!!recent.length&&<details className="settlement-section"><summary>Recent DSR cash receipts</summary>{recent.map(row=><p key={row.id}>{row.date} · {row.staffName} · Rs {money(row.amount)} · Received by {row.receivedName}</p>)}</details>}
+  {!!recent.length&&<section className="staff-transfer-list" aria-label="Recent DSR cash receipts">
+   <h2>Recent DSR cash receipts</h2>
+   {recent.map(row=><CashHandoverCard key={row.id} name={row.staffName} amount={row.amount} context={'DSR '+row.date+' · Received by '+(row.receivedName??'Admin')} tone="received" status="Received"/>)}
+  </section>}
   {selected&&<ReceiptDialog row={selected.row} approve={selected.approve} busy={busy} disabled={!ready||offline} error={error}
    onClose={()=>{if(!saving.current){setError('');setSelected(null);}}} onAnswer={answer}/>}
  </section>;
