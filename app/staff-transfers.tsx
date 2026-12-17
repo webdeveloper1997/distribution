@@ -12,6 +12,7 @@ import {staffTransferQueries} from '@/lib/staff-transfer-queries';
 import {confirmWalletDeposit,writeStaffTransfer} from '@/lib/staff-transfer-writes';
 import {cashTransferRecipient,type StaffTransfer,type TransferInput} from '@/lib/staff-transfers';
 import {CASH_ACCOUNTS} from '@/lib/cash-accounts';
+import {WalletDepositInbox} from './my-wallet';
 import DSRCashInbox from './dsr-cash-inbox';
 import {useAccount} from './auth-gate';
 import {useTagDialog} from './tag-chooser';
@@ -57,6 +58,7 @@ export default function StaffTransfers(){
  function done(message:string){setEditing(null);setReceiving(null);setCancelling(null);setDeposit(null);setNotice(message);}
  return <section className="staff-transfers-page">
  {hasAdminPermissions(profile.role)&&<DSRCashInbox/>}
+ {profile.role==='admin'&&<WalletDepositInbox/>}
  <div className="staff-transfer-toolbar">{profile.role==='zic-salesperson'&&<><div className="staff-transfer-available"><span>Cash to hand over</span><strong className={wallet?.pending||pendingExpenses?'pending-balance':'verified-balance'}>PKR {wallet&&pendingExpenses!==null?money(available):'—'}</strong>{!!wallet?.handoverReserved&&<small>PKR {money(wallet.handoverReserved)} awaiting receipt</small>}</div><button className="primary" disabled={!data.ready||!walletReady||!expensesReady} onClick={()=>{setNotice('');setEditing('new');}}><Plus size={19}/>Hand over cash</button></>}</div>
  {notice&&<p className="inventory-save-notice" role="status"><Check size={17}/>{notice}</p>}
  {data.error&&<p className="alert" role="alert">{data.error}<button className="text-button" onClick={data.retry}>Retry</button></p>}

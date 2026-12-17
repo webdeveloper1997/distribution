@@ -1,97 +1,101 @@
 'use client';
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {collection,doc,onSnapshot,query,serverTimestamp,setDoc,updateDoc,where} from '@/lib/firestore';
 import {db} from '@/lib/firebase';
 import {money,today,type Entry} from '@/lib/ledger';
-import {CASH_ACCOUNTS} from '@/lib/cash-accounts';
+import {CASH_ACCOUNTS,cashAccountName} from '@/lib/cash-accounts';
 import type {StaffTransfer} from '@/lib/staff-transfers';
 import {confirmRecoveryDeposit,type WalletRecoveryDeposit} from '@/lib/wallet-recovery';
+import {useStaffDirectory} from '@/lib/use-staff-directory';
 import {useAccount} from './auth-gate';
 
 const destinations=CASH_ACCOUNTS.filter(a=>a.id==='muhammad-easypaisa'||a.id.startsWith('albaraka'));
-function WalletReceipt({row,ready,own}:{row:StaffTransfer;ready:boolean;own:boolean}){
- const [account,setAccount]=useState('muhammad-easypaisa'),[busy,setBusy]=useState(false),[error,setError]=useState('');
- async function record(){
-  setBusy(true);setError('');
-  try{
-   await updateDoc(doc(db,'staffCashTransfers',row.id),{walletRequestedAccount:account,walletRequestedAt:serverTimestamp()});
-  }catch(e){setError(e instanceof Error?e.message:'Could not submit wallet deposit.');}
-  finally{setBusy(false);}
- }
- return <article className="staff-transfer-card">
-  <strong>{row.senderName} → {row.recipientName} · PKR {money(row.walletAmount??0)}</strong>
-  <p>{row.date} · {row.walletDeposit?'Deposited':row.walletRequestedAccount?'Awaiting admin confirmation':'Held in staff wallet'}</p>
-  {row.walletRequestedAccount&&<p>{destinations.find(a=>a.id===row.walletRequestedAccount)?.name}</p>}
-  {own&&!row.walletDeposit&&!row.walletRequestedAccount&&<form onSubmit={e=>{e.preventDefault();if(!busy&&ready)void record();}}>
-   <label>Company account<select value={account} onChange={e=>setAccount(e.target.value)}>
-    {destinations.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}
-   </select></label>
-   <button className="primary" disabled={!ready||busy}>Record money sent</button>
-   <p className="input-hint">Send the money through your payment app before recording it here.</p>
-  </form>}
-  {error&&<p className="alert" role="alert">{error}</p>}
- </article>;
-}
+type Portion={id:string;amount:number;source:'handover'|'recovery'};
 export default function MyWallet({entries}:{entries:Entry[]}){
- const {profile}=useAccount(),admin=profile.role==='admin';
- const [rows,setRows]=useState<StaffTransfer[]>(),[ready,setReady]=useState(false),[error,setError]=useState('');
+ const {profile}=useAccount();
+ const uid=profile.uid;
+ const [handovers,setHandovers]=useState<StaffTransfer[]>();
+ const [deposits,setDeposits]=useState<Set<string>>();
+ const [accountantRows,setAccountantRows]=useState<Portion[]>();
+ const [open,setOpen]=useState(false),[selection,choose]=useState(''),[account,setAccount]=useState('muhammad-easypaisa'),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const locked=useRef(false);
  useEffect(()=>{
-  const ref=collection(db,'staffCashTransfers');
-  return onSnapshot(admin?query(ref,where('walletAmount','>',0)):query(ref,where('recipientId','==',profile.uid)),{includeMetadataChanges:true},snapshot=>{
-   setRows(snapshot.docs.map(d=>({...d.data(),id:d.id} as StaffTransfer)).filter(r=>r.status==='received'&&!!r.walletAmount).sort((a,b)=>b.date.localeCompare(a.date)));
-   setReady(!snapshot.metadata.fromCache&&!snapshot.metadata.hasPendingWrites);
-  },()=>{setReady(false);setError('Could not load wallet records. Reopen this screen to retry.');});
- },[profile.uid,admin]);
- const [recoveries,setRecoveries]=useState<Map<string,WalletRecoveryDeposit>>();
- const [recoveryError,setRecoveryError]=useState('');
- useEffect(()=>{
-  const collectionRef=collection(db,'walletRecoveryDeposits');
-  return onSnapshot(admin?collectionRef:query(collectionRef,where('owner','==',profile.uid)),{includeMetadataChanges:true},snapshot=>{
-   if(!snapshot.metadata.fromCache&&!snapshot.metadata.hasPendingWrites)setRecoveries(new Map(snapshot.docs.map(d=>[d.id,{...d.data(),id:d.id} as WalletRecoveryDeposit])));
-  },()=>setRecoveryError('Could not load recovery deposits. Reopen the wallet to retry.'));
- },[profile.uid,admin]);
- const walletEntries=entries.filter(e=>e.walletReceipt&&e.status!=='cancelled'&&(admin||(e.submittedBy??e.createdBy)===profile.uid));
- const availableRecoveries=walletEntries.filter(e=>e.status==='approved'&&!recoveries?.has(e.id)).reduce((sum,e)=>sum+e.amount,0);
- const pendingRecoveries=walletEntries.filter(e=>e.status==='pending').reduce((sum,e)=>sum+e.amount,0);
- const recoveryDeposits=[...recoveries?.values()??[]].filter(d=>!d.confirmedAt).reduce((sum,d)=>sum+d.amount,0);
- const held=rows?.filter(r=>!r.walletDeposit);
- const pending=held?.filter(r=>r.walletRequestedAccount).reduce((sum,r)=>sum+(r.walletAmount??0),0)??0;
- const available=held?.filter(r=>!r.walletRequestedAccount).reduce((sum,r)=>sum+(r.walletAmount??0),0)??0;
+  const fail=()=>setError('Wallet could not sync. Reopen to retry.');
+  const stop=[
+   onSnapshot(query(collection(db,'staffCashTransfers'),where('recipientId','==',uid)),s=>setHandovers(s.docs.map(d=>({...d.data(),id:d.id} as StaffTransfer))),fail),
+   onSnapshot(query(collection(db,'walletRecoveryDeposits'),where('owner','==',uid)),s=>setDeposits(new Set(s.docs.map(d=>d.id))),fail)
+  ];
+  if(profile.role==='accountant'){
+   stop.push(onSnapshot(query(collection(db,'approvalRequests'),where('uid','==',uid)),s=>setAccountantRows(s.docs.flatMap(d=>{
+    const row=d.data();
+    return row.status==='pending'&&Number.isSafeInteger(row.walletAmount)&&row.walletAmount>0?[{id:d.id,amount:row.walletAmount,source:'recovery' as const}]:[];
+   })),fail));
+  }
+  return ()=>stop.forEach(unsubscribe=>unsubscribe());
+ },[uid,profile.role]);
+ const sources=new Map<string,Portion>();
+ for(const row of accountantRows??[])sources.set(row.id,row);
+ for(const e of entries){
+  if(e.walletReceipt&&(e.submittedBy??e.createdBy)===uid){
+   if(e.status==='cancelled')sources.delete(e.id);
+   else sources.set(e.id,{id:e.id,amount:e.amount,source:'recovery'});
+  }
+ }
+ const available=[...[...sources.values()].filter(r=>!deposits?.has(r.id)),...handovers?.flatMap(r=>r.status==='received'&&r.walletAmount&&!r.walletDeposit&&!r.walletRequestedAccount?[{id:r.id,amount:r.walletAmount,source:'handover' as const}]:[])??[]];
+ const total=available.reduce((sum,r)=>sum+r.amount,0);
+ const ready=!!handovers&&!!deposits&&(profile.role!=='accountant'||!!accountantRows);
+ const key=(r:Portion)=>r.source+'-'+r.id;
+ const picked=selection?available.find(r=>key(r)===selection):available[0];
+ async function requestDeposit(){
+  if(!picked||locked.current||!ready)return;
+  locked.current=true;setBusy(true);setError('');
+  try{
+   if(picked.source==='handover')await updateDoc(doc(db,'staffCashTransfers',picked.id),{walletRequestedAccount:account,walletRequestedAt:serverTimestamp()});
+   else await setDoc(doc(db,'walletRecoveryDeposits',picked.id),{owner:uid,amount:picked.amount,account,requestedAt:serverTimestamp()});
+   setOpen(false);choose('');
+  }catch(reason){setError(reason instanceof Error?reason.message:'Transfer could not be recorded.');}
+  finally{locked.current=false;setBusy(false);}
+ }
  return <section className="staff-transfers-page">
-  {(error||recoveryError)&&<p role="alert">{error||recoveryError}</p>}
-  <div className="staff-transfer-available"><span>{admin?'All staff wallets held':'Available wallet balance'}</span><strong>PKR {rows&&recoveries?money(available+availableRecoveries+(admin?pending+recoveryDeposits:0)):'—'}</strong><small>PKR {money(pending+recoveryDeposits)} awaiting deposit confirmation</small></div>
-  {!ready&&<p role="status">Waiting for the wallet to sync…</p>}
-  {!!pendingRecoveries&&<p>PKR {money(pendingRecoveries)} awaiting recovery approval</p>}
-  {admin&&<p className="input-hint">Confirm company deposits under Cash handovers.</p>}
-  <div className="staff-transfer-list">{walletEntries.map(entry=><RecoveryWalletRow key={entry.id} entry={entry} request={recoveries?.get(entry.id)} ready={!!recoveries&&!recoveryError} admin={admin}/>)}{rows?.map(row=><WalletReceipt key={row.id} row={row} ready={ready} own={row.recipientId===profile.uid}/>)}</div>
+  <div className="staff-transfer-available"><span>Wallet balance</span><strong>PKR {ready?money(total):'—'}</strong></div>
+  {error&&<p className="alert" role="alert">{error}</p>}
+  {!open&&<button className="primary" disabled={!ready||!total} onClick={()=>setOpen(true)}>Transfer to company</button>}
+  {open&&<form className="staff-transfer-card" onSubmit={e=>{e.preventDefault();void requestDeposit();}}>
+   <label>Amount<select value={picked?key(picked):''} onChange={e=>choose(e.target.value)}>{available.map((r,i)=><option key={key(r)} value={key(r)}>PKR {money(r.amount)} · {i+1}</option>)}</select></label>
+   <label>Company account<select value={account} onChange={e=>setAccount(e.target.value)}>{destinations.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
+   <button className="primary" disabled={!picked||busy}>Record money sent</button>
+   <button type="button" className="secondary" disabled={busy} onClick={()=>setOpen(false)}>Back</button>
+  </form>}
  </section>;
 }
 
-function RecoveryWalletRow({entry,request,ready,admin}:{entry:Entry;request?:WalletRecoveryDeposit;ready:boolean;admin:boolean}){
- const {profile}=useAccount();
- const [account,setAccount]=useState('muhammad-easypaisa'),[date,setDate]=useState(today()),[busy,setBusy]=useState(false),[error,setError]=useState('');
- const own=(entry.submittedBy??entry.createdBy)===profile.uid;
- const canRequest=entry.status==='approved'&&own&&!request;
- const canConfirm=admin&&request&&!request.confirmedAt;
- async function save(){
-  setBusy(true);setError('');
-  try{
-   if(canConfirm)await confirmRecoveryDeposit(db,profile.uid,entry.id,date);
-   else if(canRequest)await setDoc(doc(db,'walletRecoveryDeposits',entry.id),{owner:profile.uid,amount:entry.amount,account,requestedAt:serverTimestamp()});
-  }catch(e){setError(e instanceof Error?e.message:'Could not update wallet deposit.');}
-  finally{setBusy(false);}
- }
- return <article className="staff-transfer-card">
-  <strong>Recovery {entry.number??''} · PKR {money(entry.amount)}</strong>
-  <p>{entry.date} · {request?.confirmedAt?'Deposited':request?'Awaiting deposit confirmation':entry.status==='approved'?'Available':'Awaiting recovery approval'}</p>
-  {request&&<p>{destinations.find(a=>a.id===request.account)?.name}</p>}
-  {(canRequest||canConfirm)&&<form onSubmit={e=>{e.preventDefault();if(ready&&!busy)void save();}}>
-   {canRequest&&<><label>Company account<select value={account} onChange={e=>setAccount(e.target.value)}>
-    {destinations.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}
-   </select></label><p className="input-hint">Send the money through your payment app before recording it here.</p></>}
-   {canConfirm&&<label>Deposit date<input required type="date" value={date} max={today()} onChange={e=>setDate(e.target.value)}/></label>}
-   <button className="primary" disabled={!ready||busy}>{canConfirm?'Confirm deposit':'Record money sent'}</button>
-  </form>}
-  {error&&<p role="alert">{error}</p>}
- </article>;
+export function WalletDepositInbox(){
+ const {scope,profile}=useAccount();
+ const staff=useStaffDirectory(scope);
+ const [rows,setRows]=useState<WalletRecoveryDeposit[]>([]);
+ const [busy,setBusy]=useState(''),[error,setError]=useState('');
+ useEffect(()=>{
+  if(profile.role!=='admin')return;
+  return onSnapshot(collection(db,'walletRecoveryDeposits'),s=>setRows(s.docs.flatMap(d=>d.data().confirmedAt?[]:[{...d.data(),id:d.id} as WalletRecoveryDeposit])),()=>setError('Could not load wallet deposits.'));
+ },[profile.role]);
+ if(profile.role!=='admin'||!rows.length&&!error)return null;
+ return <section className="staff-transfer-list" aria-label="Wallet deposits">
+  <h2>Wallet deposits</h2>
+  {error&&<p className="alert" role="alert">{error}</p>}
+  {rows.map(row=><article className="staff-transfer-card" key={row.id}>
+   <strong>{staff.find(p=>p.uid===row.owner)?.name??'Staff'} · PKR {money(row.amount)}</strong>
+   <p>{cashAccountName(row.account)}</p>
+   <form onSubmit={async e=>{
+    e.preventDefault();if(busy)return;
+    const date=String(new FormData(e.currentTarget).get('date'));
+    setBusy(row.id);setError('');
+    try{await confirmRecoveryDeposit(db,profile.uid,row.id,date);}
+    catch(reason){setError(reason instanceof Error?reason.message:'Could not confirm deposit.');}
+    finally{setBusy('');}
+   }}>
+    <label>Received date<input name="date" type="date" defaultValue={today()} max={today()} required/></label>
+    <button className="primary" disabled={!!busy}>Confirm receipt</button>
+   </form>
+  </article>)}
+ </section>;
 }

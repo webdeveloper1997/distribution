@@ -19,7 +19,7 @@ import type {AccountProfile} from './account-access';
 export async function enqueue(db:Firestore,uid:string,input:unknown){
  if(typeof navigator!=='undefined'&&navigator.onLine===false)throw Error('Connect before submitting an approval request.');
  const data=parseRequest(JSON.stringify(input)),body=JSON.stringify(data);
- await setDoc(doc(db,'approvalRequests',requestId(data)),{uid,body,status:'pending',submittedAt:serverTimestamp()});
+ await setDoc(doc(db,'approvalRequests',requestId(data)),{uid,body,status:'pending',submittedAt:serverTimestamp(),...(data.kind==='ledger'&&data.rows.length===1&&data.rows[0].walletReceipt?{walletAmount:data.rows[0].amount}:{})});
 }
 export async function decide(db:Firestore,actor:AccountProfile,scope:string,request:Approval,approve:boolean,context?:BalanceContext){
  if(actor.role!=='admin')throw Error('Only an admin can review transactions.');
@@ -35,6 +35,7 @@ export async function decide(db:Firestore,actor:AccountProfile,scope:string,requ
  }
  await runTransaction(db,async tx=>{
   const stored=(await tx.get(ref)).data();
+  if(stored?.walletAmount!==undefined&&approve&&(data?.kind!=='ledger'||data.rows.length!==1||!data.rows[0].walletReceipt||data.rows[0].amount!==stored.walletAmount))throw Error('Wallet receipt and recovery amounts do not match.');
   if(stored?.status!=='pending'||stored.body!==request.body||stored.uid!==request.uid)throw Error('This request has changed or has already been reviewed.');
   if(data)switch(data.kind){
    case 'handover':{

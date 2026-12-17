@@ -147,7 +147,7 @@ test('admin cannot submit a handover on behalf of Hassan',async()=>{
  await assert.rejects(writeStaffTransfer(c.a.db,c.a.profile,c.id,null,'save',{...c.input,walletAmount:5000}),/Only Hassan/);
 });
 
-test('approved wallet recovery can be deposited once without creating a second recovery or adding physical cash',async()=>{
+test('wallet recovery can be deposited before retailer approval without double counting',async()=>{
  const {reviewEntry}=await import('../lib/review-entry');
  const {confirmRecoveryDeposit}=await import('../lib/wallet-recovery');
  const c=await fixture(),id=c.id+'-recovery',retailer=c.id+'-retailer';
@@ -161,8 +161,6 @@ test('approved wallet recovery can be deposited once without creating a second r
  await batch.commit();
  const request={owner:c.h.profile.uid,amount:5000,account:'muhammad-easypaisa',requestedAt:serverTimestamp()};
  const ref=doc(c.h.db,'walletRecoveryDeposits',id);
- await assert.rejects(setDoc(ref,request),denied);
- await reviewEntry(c.a.db,c.a.profile.uid,{...entry,id},'approved');
  await assert.rejects(setDoc(ref,{...request,amount:5001}),denied);
  await setDoc(ref,request);
  assert.equal((await read(c.a.db,'staffCashAccounts/'+c.h.profile.uid)).balance,100000);
@@ -170,5 +168,24 @@ test('approved wallet recovery can be deposited once without creating a second r
  await confirmRecoveryDeposit(c.a.db,c.a.profile.uid,id,today());
  await assert.rejects(confirmRecoveryDeposit(c.a.db,c.a.profile.uid,id,today()));
  assert.equal((await read(c.a.db,'cashAccounts/muhammad-easypaisa')).balance,6000);
+ assert.equal((await read(c.a.db,'entries/'+id)).status,'pending');
+ await reviewEntry(c.a.db,c.a.profile.uid,{...entry,id},'approved');
  assert.equal((await read(c.a.db,'entries/'+id)).amount,5000);
+ assert.equal((await read(c.a.db,'cashAccounts/muhammad-easypaisa')).balance,6000);
+});
+
+test('accountant can request deposit before their wallet recovery is approved',async()=>{
+ const {enqueue}=await import('../lib/approval-writes');
+ const {confirmRecoveryDeposit}=await import('../lib/wallet-recovery');
+ const c=await fixture(),id=c.id+'-imran';
+ await seed('cashAccounts/muhammad-easypaisa',{balance:1000,pending:0});
+ for(const p of ['approvalRequests/'+id,'walletRecoveryDeposits/'+id,'cashMovements/wallet-recovery-'+id])paths.add(p);
+ await enqueue(c.i.db,c.i.profile.uid,{kind:'ledger',rows:[{id,retailerId:'test-retailer',type:'recovery',walletReceipt:true,amount:5000,date:today(),dueDate:'',createdAt:new Date().toISOString(),note:''}]});
+ const ref=doc(c.i.db,'walletRecoveryDeposits',id),request={owner:c.i.profile.uid,account:'muhammad-easypaisa',requestedAt:serverTimestamp()};
+ await assert.rejects(setDoc(ref,{...request,amount:9000}),denied);
+ await setDoc(ref,{...request,amount:5000});
+ assert.equal((await read(c.a.db,'approvalRequests/'+id)).status,'pending');
+ await confirmRecoveryDeposit(c.a.db,c.a.profile.uid,id,today());
+ assert.equal((await read(c.a.db,'cashAccounts/muhammad-easypaisa')).balance,6000);
+ assert.equal((await read(c.a.db,'approvalRequests/'+id)).status,'pending');
 });

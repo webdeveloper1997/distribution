@@ -99,6 +99,6 @@ Hassan submits his staff handovers from his own account. Admins confirm company 
 
 My wallet shows money held from accepted split handovers. Staff can record that they sent a wallet portion to an existing company payment account. The request leaves the company balance unchanged until an admin confirms receipt under Cash handovers.
 
-New recoveries can be recorded as My wallet. The recovery keeps its usual approval and receivable effects. Wallet receipts stay out of physical cash and company bank balances. Approved wallet recoveries are available in My wallet, where the owner can record a deposit request and an admin can confirm the company credit once. Wallet recoveries are immutable so later edits cannot change an amount already held or deposited.
+New recoveries can be recorded as My wallet. The recovery keeps its usual approval and receivable effects. Wallet receipts stay out of physical cash and company bank balances. Wallet recoveries are available as soon as recorded. Staff can send them to a company account from My wallet. Admins confirm receipt under Cash handovers, independently of retailer recovery approval. Wallet recoveries are immutable so later edits cannot change an amount already held or deposited.
 
 For a standalone recovery into a staff wallet, choose Online, then My wallet.
