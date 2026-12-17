@@ -37,7 +37,7 @@ function withRunGuard(condition){
  if(simpleReadGuards.has(condition))return simpleReadGuards.get(condition);
  const prefix=[...simpleReadGuards].find(([guard])=>condition.startsWith(guard+' && ')&&!condition.includes('||'));
  if(prefix)return prefix[1]+' && '+condition.slice(prefix[0].length+4);
- return `(${condition}) && testRunActive()`;
+ return `testChecked(${condition})`;
 }
 const scoped=scopedBody.replaceAll('/databases/$(database)/documents/','/databases/$(database)/documents/testWorkspaces/$(owner)/runs/$(run)/').replace(/allow ([\w,\s]+): if ([\s\S]*?);/g,(_whole,actions,condition)=>`allow ${actions}: if ${withRunGuard(condition)};`);
 const generated=`${marker}
@@ -58,6 +58,7 @@ const generated=`${marker}
     function testRunActive() {
      return testOwner(owner) && get(/databases/$(database)/documents/testWorkspaces/$(owner)).data.run == run;
     }
+    function testChecked(allowed) { return allowed && testRunActive(); }
     function testMember() { return member(false) && testRunActive(); }
     function testAdministrator() { return administrator() && testRunActive(); }
     function testAccountOwner() { return accountActivityOwner() && testRunActive(); }
