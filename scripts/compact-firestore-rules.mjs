@@ -66,7 +66,13 @@ function compactLocals(source){
 function compactContext(source){
  const anchor='match /databases/{database}/documents {';
  if(!source.includes(anchor))return source;
- const pairs=[['request.auth != null','A'],['request.resource.data','N'],['resource.data','O'],['request.auth.uid','U'],['request.time','T']];
+ const pairs=[
+  ['request.resource.data.diff(resource.data).affectedKeys()','D'],
+  ['request.resource.data.operationId','I'],['request.resource.data.operationKind','K'],
+  ['request.resource.data.kind','B'],['request.resource.data.status','S'],['resource.data.status','P'],
+  ['request.resource.data.vendorId','V'],['request.resource.data.createdBy','C'],['request.resource.data.createdAt','E'],
+  ['request.resource.data.retailerId','R'],['resource.data.retailerId','L'],['resource.data.type','Y'],
+  ['request.auth != null','A'],['request.resource.data','N'],['resource.data','O'],['request.auth.uid','U'],['request.time','T']];
  const tokens=identifiers(source),names=new Set(tokens.map(t=>t.name));
  if(pairs.some(([,fn])=>names.has(fn)))throw Error('Reserved rule helper name is already used.');
  let end=0;const out=[];

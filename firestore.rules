@@ -116,9 +116,14 @@ service cloud.firestore {
   function receiptAccount(data) { return data.get('type','') in ['recovery','cash-sale'] && data.get('paymentAccount','') in ['cash','muhammad-easypaisa','albaraka-ct','albaraka-2']; }
   function validPayment(data) { return !('paymentAccount' in data) || receiptAccount(data); }
   function cashBefore(id) { return exists(pathCashAccounts(id)) ? get(pathCashAccounts(id)).data : {}; }
+  function operationMarked(state,kind,operation,split,time,actor) {
+   return (state.operationKind == kind && state.operationId == operation
+    || kind == 'entry' && (state.operationKind == 'visit' && (operation == state.operationId || operation == state.operationId+'-recovery')
+     || split && state.operationKind == 'split-visit' && (operation == state.operationId || operation == state.operationId+'-recovery-online')))
+    && state.updatedAt == time && state.updatedBy == actor;
+  }
   function cashMarked(id,kind,operation) {
-   let state = getAfter(pathCashAccounts(id)).data;
-   return (state.operationKind == kind && state.operationId == operation || kind == 'entry' && state.operationKind == 'split-visit' && (operation == state.operationId || operation == state.operationId+'-recovery-online') || kind == 'entry' && state.operationKind == 'visit' && (operation == state.operationId || operation == state.operationId + '-recovery')) && state.updatedAt == request.time && state.updatedBy == request.auth.uid;
+   return operationMarked(getAfter(pathCashAccounts(id)).data,kind,operation,true,request.time,request.auth.uid);
   }
   function receiptMarked(before,after,id) {
    let oldReceipt=receiptAccount(before);
@@ -135,8 +140,7 @@ service cloud.firestore {
   function staffCash(data) { return data.get('cashCustody','') == 'staff' && data.get('paymentAccount','') == 'cash' && data.get('type','') in ['recovery','cash-sale']; }
   function staffBefore(id) { return exists(pathStaffCashAccounts(id)) ? get(pathStaffCashAccounts(id)).data : {}; }
   function staffMarked(uid,kind,operation) {
-   let state=getAfter(pathStaffCashAccounts(uid)).data;
-   return (state.operationKind == kind && state.operationId == operation || kind == 'entry' && state.operationKind == 'visit' && (operation == state.operationId || operation == state.operationId+'-recovery')) && state.updatedAt == request.time && state.updatedBy == request.auth.uid;
+   return operationMarked(getAfter(pathStaffCashAccounts(uid)).data,kind,operation,false,request.time,request.auth.uid);
   }
   function staffValue(data,uid,pending) { return staffCash(data) && data.createdBy == uid && data.get('status','approved') == (pending?'pending':'approved') ? data.amount : 0; }
   function validCustody(data) {
@@ -829,16 +833,15 @@ service cloud.firestore {
       && after.phone is string && after.location is string && after.area is string
       && after.get('notes','') is string && after.get('notes','').size() <= 20000 && after.get('balanceVerified',false) is bool;
   }
-  function contactRequest(data,kind) {
-   let r=data.contactReview;
-   return r.keys().hasOnly(['uid','author','time','kind','body']) && r.uid == request.auth.uid
-    && r.author == currentRecorderName() && r.time == request.time && r.kind == kind && r.body is string && r.body.size() <= 60000;
+  function contactFields(r,kind,uid,author,time) {
+   return r.keys().hasOnly(['uid','author','time','kind','body']) && r.uid == uid
+    && r.author == author && r.time == time && r.kind == kind && r.body is string && r.body.size() <= 60000;
   }
   function proposeContact(commercial) {
    return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['contactReview'])
     && resource.data.get('contactReview',null) == null
     && (commercial ? administrator() : member(false))
-    && contactRequest(request.resource.data,'edit');
+    && contactFields(request.resource.data.contactReview,'edit',request.auth.uid,currentRecorderName(),request.time);
   }
   match /retailers/{id} {
    allow create: if accountActivityOwner() && manualAccountFields(request.resource.data,request.auth.uid,('customerOpening' in request.resource.data)?currentRecorderName():'',request.time);
@@ -869,7 +872,7 @@ service cloud.firestore {
     ));
    allow create: if member(false) && request.resource.data.opening == [0,0,0,0]
     && !request.resource.data.keys().hasAny(['accountType','tagIds'])
-    && contactRequest(request.resource.data,'new') && manualAccountFields(request.resource.data,request.auth.uid,'',request.time);
+    && contactFields(request.resource.data.contactReview,'new',request.auth.uid,currentRecorderName(),request.time) && manualAccountFields(request.resource.data,request.auth.uid,'',request.time);
    allow update: if resource.data.get('deletedAt',null) == null && !('mergedInto' in resource.data)
     && proposeContact(resource.data.get('accountType','') == 'customer');
   }
@@ -1781,8 +1784,7 @@ service cloud.firestore {
   // Profiles are provisioned by a trusted operator, never by the web client.
   function cashBefore(id) { return exists(pathCashAccounts(id)) ? get(pathCashAccounts(id)).data : {}; }
   function cashMarked(id,kind,operation) {
-   let state = getAfter(pathCashAccounts(id)).data;
-   return (state.operationKind == kind && state.operationId == operation || kind == 'entry' && state.operationKind == 'split-visit' && (operation == state.operationId || operation == state.operationId+'-recovery-online') || kind == 'entry' && state.operationKind == 'visit' && (operation == state.operationId || operation == state.operationId + '-recovery')) && state.updatedAt == request.time && state.updatedBy == request.auth.uid;
+   return operationMarked(getAfter(pathCashAccounts(id)).data,kind,operation,true,request.time,request.auth.uid);
   }
   function receiptMarked(before,after,id) {
    let oldReceipt=receiptAccount(before);
@@ -1795,8 +1797,7 @@ service cloud.firestore {
   }
   function staffBefore(id) { return exists(pathStaffCashAccounts(id)) ? get(pathStaffCashAccounts(id)).data : {}; }
   function staffMarked(uid,kind,operation) {
-   let state=getAfter(pathStaffCashAccounts(uid)).data;
-   return (state.operationKind == kind && state.operationId == operation || kind == 'entry' && state.operationKind == 'visit' && (operation == state.operationId || operation == state.operationId+'-recovery')) && state.updatedAt == request.time && state.updatedBy == request.auth.uid;
+   return operationMarked(getAfter(pathStaffCashAccounts(uid)).data,kind,operation,false,request.time,request.auth.uid);
   }
   function validCustody(data) {
    let policy=pathSettings('dsrCashPolicy');
@@ -2114,16 +2115,11 @@ service cloud.firestore {
   match /ledgerArchives/{id} {
    allow read: if (member(false)) && testRunActive();
   }
-  function contactRequest(data,kind) {
-   let r=data.contactReview;
-   return r.keys().hasOnly(['uid','author','time','kind','body']) && r.uid == request.auth.uid
-    && r.author == currentRecorderName() && r.time == request.time && r.kind == kind && r.body is string && r.body.size() <= 60000;
-  }
   function proposeContact(commercial) {
    return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['contactReview'])
     && resource.data.get('contactReview',null) == null
     && (commercial ? administrator() : member(false))
-    && contactRequest(request.resource.data,'edit');
+    && contactFields(request.resource.data.contactReview,'edit',request.auth.uid,currentRecorderName(),request.time);
   }
   match /retailers/{id} {
    allow create: if (accountActivityOwner() && manualAccountFields(request.resource.data,request.auth.uid,('customerOpening' in request.resource.data)?currentRecorderName():'',request.time)) && testRunActive();
@@ -2154,7 +2150,7 @@ service cloud.firestore {
     ))) && testRunActive();
    allow create: if (member(false) && request.resource.data.opening == [0,0,0,0]
     && !request.resource.data.keys().hasAny(['accountType','tagIds'])
-    && contactRequest(request.resource.data,'new') && manualAccountFields(request.resource.data,request.auth.uid,'',request.time)) && testRunActive();
+    && contactFields(request.resource.data.contactReview,'new',request.auth.uid,currentRecorderName(),request.time) && manualAccountFields(request.resource.data,request.auth.uid,'',request.time)) && testRunActive();
    allow update: if (resource.data.get('deletedAt',null) == null && !('mergedInto' in resource.data)
     && proposeContact(resource.data.get('accountType','') == 'customer')) && testRunActive();
   }
