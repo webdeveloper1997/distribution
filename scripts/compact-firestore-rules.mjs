@@ -68,6 +68,9 @@ function compactContext(source){
  if(!source.includes(anchor))return source;
  const pairs=[
   ['request.resource.data.diff(resource.data).affectedKeys()','D'],
+  ['request.resource.data.updatedBy','AA'],['request.resource.data.updatedAt','AB'],
+  ['request.resource.data.productId','AC'],['request.resource.data.run','AD'],
+  ['request.resource.data.payment','AE'],['request.resource.data.body','AF'],
   ['request.resource.data.keys()','F'],['request.resource.data.version','G'],['resource.data.version','H'],
   ['request.resource.data.account','J'],['request.resource.data.staffId','M'],['request.resource.data.lastEntryId','Q'],
   ['request.resource.data.date','W'],['request.resource.data.amount','X'],['request.resource.data.returnId','Z'],
