@@ -67,6 +67,9 @@ function compactContext(source){
  const anchor='match /databases/{database}/documents {';
  if(!source.includes(anchor))return source;
  const pairs=[
+  ['request.resource.data.createdBy == request.auth.uid','AG'],['request.resource.data.createdAt == request.time','AH'],
+  ['request.resource.data.updatedBy == request.auth.uid','AI'],['request.resource.data.updatedAt == request.time','AJ'],
+  ['resource.data.createdBy == request.auth.uid','AK'],["resource.data.status == 'pending'",'AL'],
   ['request.resource.data.diff(resource.data).affectedKeys()','D'],
   ['request.resource.data.updatedBy','AA'],['request.resource.data.updatedAt','AB'],
   ['request.resource.data.productId','AC'],['request.resource.data.run','AD'],
