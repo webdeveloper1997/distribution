@@ -1628,6 +1628,34 @@ service cloud.firestore {
     && (!('sale' in request.resource.data) || request.resource.data.sale.account == ''
      || saleDeposit(getAfter(pathCashMovements('asset-'+id)).data,request.resource.data.sale,request.time));
   }
+  match /refundableDeposits/{id} {
+   function refundableCash(key,kind,account,amount,date) {
+    let m=getAfter(pathCashMovements(key)).data;
+    return m.kind == kind && m.account == account && m.amount == amount && m.date == date
+     && m.createdAt == request.time && m.createdBy == request.auth.uid && cashMarked(account,'direct',key);
+   }
+   function newRefundable(d) {
+    let customer=get(pathRetailers(d.customerId)).data;
+    return d.keys().hasOnly(['customerId','description','amount','remaining','date','account','version','updatedBy','updatedAt'])
+     && customer.accountType == 'customer' && customer.get('deletedAt',null) == null && customer.get('mergedInto',null) == null
+     && get(/databases/$(database)/documents/analyticsPlans/$('op-party-c'+d.customerId)).data.body == '{"type":"party","line":"Supply"}'
+     && nameText(d.description) && d.version == 1 && d.amount == d.remaining
+     && refundableCash('refundable-paid-'+id,'withdrawal',d.account,d.amount,d.date);
+   }
+   function refundReceived(a,b) {
+    let m=getAfter(pathCashMovements(b.lastRefundId)).data;
+    return b.diff(a).affectedKeys().hasOnly(['remaining','version','updatedAt','updatedBy','lastRefundId','lastRefundDate'])
+     && b.version == a.version+1 && b.remaining is int && b.remaining >= 0 && b.remaining < a.remaining
+     && b.lastRefundId == 'refundable-received-'+id+'-'+string(b.version)
+     && b.lastRefundId != a.get('lastRefundId','') && b.lastRefundDate >= a.get('lastRefundDate',a.date)
+     && refundableCash(b.lastRefundId,'deposit',m.account,a.remaining-b.remaining,b.lastRefundDate);
+   }
+   allow read: if accountActivityOwner();
+   allow create: if accountActivityOwner() && request.resource.data.updatedBy == request.auth.uid
+    && request.resource.data.updatedAt == request.time && newRefundable(request.resource.data);
+   allow update: if accountActivityOwner() && request.resource.data.updatedBy == request.auth.uid
+    && request.resource.data.updatedAt == request.time && refundReceived(resource.data,request.resource.data);
+  }
   match /financeAccounts/{id} {
    allow read: if administrator() && (resource == null || accountActivityOwner() || resource.data.group == 'bank');
    allow create: if accountActivityOwner() && financeInitial(request.resource.data,getAfter(pathFinanceEntries(request.resource.data.lastEntryId)).data,id,request.auth.uid,request.time);
@@ -2607,6 +2635,34 @@ service cloud.firestore {
    allow update: if testChecked(accountActivityOwner() && assetChange(resource.data,request.resource.data,request.auth.uid,request.time)
     && (!('sale' in request.resource.data) || request.resource.data.sale.account == ''
      || saleDeposit(getAfter(pathCashMovements('asset-'+id)).data,request.resource.data.sale,request.time)));
+  }
+  match /refundableDeposits/{id} {
+   function refundableCash(key,kind,account,amount,date) {
+    let m=getAfter(pathCashMovements(key)).data;
+    return m.kind == kind && m.account == account && m.amount == amount && m.date == date
+     && m.createdAt == request.time && m.createdBy == request.auth.uid && cashMarked(account,'direct',key);
+   }
+   function newRefundable(d) {
+    let customer=get(pathRetailers(d.customerId)).data;
+    return d.keys().hasOnly(['customerId','description','amount','remaining','date','account','version','updatedBy','updatedAt'])
+     && customer.accountType == 'customer' && customer.get('deletedAt',null) == null && customer.get('mergedInto',null) == null
+     && get(/databases/$(database)/documents/testWorkspaces/$(owner)/runs/$(run)/analyticsPlans/$('op-party-c'+d.customerId)).data.body == '{"type":"party","line":"Supply"}'
+     && nameText(d.description) && d.version == 1 && d.amount == d.remaining
+     && refundableCash('refundable-paid-'+id,'withdrawal',d.account,d.amount,d.date);
+   }
+   function refundReceived(a,b) {
+    let m=getAfter(pathCashMovements(b.lastRefundId)).data;
+    return b.diff(a).affectedKeys().hasOnly(['remaining','version','updatedAt','updatedBy','lastRefundId','lastRefundDate'])
+     && b.version == a.version+1 && b.remaining is int && b.remaining >= 0 && b.remaining < a.remaining
+     && b.lastRefundId == 'refundable-received-'+id+'-'+string(b.version)
+     && b.lastRefundId != a.get('lastRefundId','') && b.lastRefundDate >= a.get('lastRefundDate',a.date)
+     && refundableCash(b.lastRefundId,'deposit',m.account,a.remaining-b.remaining,b.lastRefundDate);
+   }
+   allow read: if testAccountOwner();
+   allow create: if testAccountOwner() && request.resource.data.updatedBy == request.auth.uid
+    && request.resource.data.updatedAt == request.time && newRefundable(request.resource.data);
+   allow update: if testAccountOwner() && request.resource.data.updatedBy == request.auth.uid
+    && request.resource.data.updatedAt == request.time && refundReceived(resource.data,request.resource.data);
   }
   match /financeAccounts/{id} {
    allow read: if testChecked(administrator() && (resource == null || accountActivityOwner() || resource.data.group == 'bank'));

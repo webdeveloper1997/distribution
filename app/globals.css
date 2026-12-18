@@ -343,6 +343,16 @@
 .coordinates-pin.coordinates-pin-pending{background:#fff1c9;color:#805b13}
 .coordinates-pending-message{padding:13px 14px;border:1px solid #eed99c;border-radius:12px;background:#fffae9;color:#654a16;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
 
-.party-business-tag{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0;color:#31554a;font-size:.8rem}
-.party-business-tag label{display:flex;align-items:center;gap:8px;margin:0}
-.party-business-tag select{width:auto;min-height:38px}
+
+.refundable-deposits{display:grid;gap:10px;border:1px solid #dce8df;border-radius:16px;background:#f7fbf7;padding:14px;margin:14px 0}
+.refundable-deposits header{display:flex;align-items:center;gap:10px}
+.refund-icon{display:grid;place-items:center;width:38px;height:38px;flex:none;border-radius:11px;background:#e5f1e7;color:#315e50}
+.refundable-deposits h3,.refundable-deposits p{margin:0}
+.refundable-deposits p,.refundable-deposits small{font-size:12px;color:#52655e}
+.refundable-deposits article{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:8px;padding:10px 0;border-top:1px solid #e1ebe3;overflow-wrap:anywhere}
+.refundable-deposits article small{display:block;margin-top:3px}
+.refundable-deposits article button{justify-self:start;grid-column:1/-1}
+.refundable-deposits>button{justify-self:start}
+.refundable-dialog fieldset{display:grid;min-width:0;border:0;padding:0;margin:0;gap:8px}
+.refundable-dialog label{display:grid;gap:3px}
+.refundable-dialog :is(input,select){font-size:16px;width:100%;min-width:0}

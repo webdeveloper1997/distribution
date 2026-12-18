@@ -367,3 +367,30 @@ test('a new Hassan split handover appears and can be accepted in the Tajammul vi
  await updateDoc(businessDoc(c.db,'staffCashTransfers',id),{walletRequestedAccount:'muhammad-easypaisa',walletRequestedAt:serverTimestamp()});
  assert.equal((await read(c,'staffCashTransfers/'+id)).walletRequestedAccount,'muhammad-easypaisa');
 });
+
+test('Supply customer deposits move cash once and support partial and final refunds',async()=>{
+ const {payRefundableDeposit,receiveDepositRefund}=await import('../lib/refundable-deposits');
+ const c=await fixture(),customerId='refund-customer',id=randomUUID(),date=today();
+ await owner(c.prefix+'/retailers/'+customerId,'PATCH',{...makeCustomer({name:'Refund customer',phone:''},customerId)});
+ await owner(c.prefix+'/analyticsPlans/op-party-c'+customerId,'PATCH',{body:JSON.stringify({type:'party',line:'Supply'}),version:1});
+ const payment={id,date,account:'cash' as const,amount:3050000};
+ const cash=await read(c,'cashAccounts/cash');
+ await payRefundableDeposit(c.db,c.uid,customerId,payment,'Refundable registration fee');
+ assert.equal((await read(c,'cashAccounts/cash')).balance,cash.balance-payment.amount);
+ const record=async()=>({...await read(c,'refundableDeposits/'+id),id}) as import('../lib/refundable-deposits').RefundableDeposit;
+ const paid=await record();
+ assert.equal(paid.remaining,payment.amount);
+ await assert.rejects(payRefundableDeposit(c.db,c.uid,customerId,payment,'Refundable registration fee'),/already recorded/);
+ await assert.rejects(receiveDepositRefund(c.db,c.uid,paid,{...payment,amount:payment.amount+1}),/remaining balance/);
+ await receiveDepositRefund(c.db,c.uid,paid,{...payment,amount:1500000});
+ const partial=await record();
+ assert.equal(partial.remaining,1550000);
+ await assert.rejects(receiveDepositRefund(c.db,c.uid,paid,{...payment,amount:1}),/changed/);
+ await receiveDepositRefund(c.db,c.uid,partial,{...payment,amount:partial.remaining});
+ assert.equal((await record()).remaining,0);
+ assert.equal((await read(c,'cashAccounts/cash')).balance,cash.balance);
+ assert.equal((await getDocsFromServer(businessCollection(c.db,'entries'))).size,0);
+ assert.equal((await getDocsFromServer(businessCollection(c.db,'expenses'))).size,0);
+ await changeTestRole(c.db,c,'accountant');
+ await assert.rejects(getDocFromServer(businessDoc(c.db,'refundableDeposits',id)),denied);
+});

@@ -7,6 +7,7 @@ import {money,parseAmount} from '@/lib/ledger';
 import {changeAsset,type Asset} from '@/lib/asset-writes';
 import {CASH_ACCOUNTS,cashAccountName,type CashAccountId} from '@/lib/cash-accounts';
 import './assets.css';
+import type {RefundableDeposit} from '@/lib/refundable-deposits';
 import {useAccount} from './auth-gate';
 
 type Action={kind:'add'}|{kind:'edit'|'sell';row:Asset};
@@ -49,16 +50,21 @@ function AssetForm({action,uid,close}:{action:Action;uid:string;close:()=>void})
 
 export default function Assets(){
  const {profile}=useAccount();
+ const [refundable,setRefundable]=useState<number>();
  const [rows,setRows]=useState<Asset[]|null>(null),[error,setError]=useState(''),[action,setAction]=useState<Action>();
  useEffect(()=>{
   if(profile.role!=='admin')return;
   return onSnapshot(collection(db,'assets'),s=>setRows(s.docs.map(row=>({...row.data(),id:row.id} as Asset)).sort((a,b)=>a.name.localeCompare(b.name))),e=>setError(e.message));
  },[profile.role,profile.uid]);
+ useEffect(()=>{
+  if(profile.role!=='admin')return;
+  return onSnapshot(collection(db,'refundableDeposits'),snapshot=>setRefundable(snapshot.docs.reduce((sum,d)=>sum+(d.data() as RefundableDeposit).remaining,0)),e=>setError(e.message));
+ },[profile.role,profile.uid]);
  if(profile.role!=='admin')return null;
  const active=rows?.filter(a=>!a.sale)??[],sold=rows?.filter(a=>a.sale).sort((a,b)=>b.sale!.date.localeCompare(a.sale!.date))??[];
  return <section className="asset-book">
- <header><Landmark size={21}/>Total asset value<strong>{rows?'Rs '+money(active.reduce((n,r)=>n+r.worthPaisa,0)):'Loading…'}</strong>
- <span>{active.length} active · {sold.length} sold</span></header>
+ <header><Landmark size={21}/>Total asset value<strong>{rows&&refundable!==undefined?'Rs '+money(active.reduce((n,r)=>n+r.worthPaisa,refundable)):'Loading…'}</strong>
+ <span>{active.length} active · {sold.length} sold</span>{!!refundable&&<span>Refundable deposits · Rs {money(refundable)}</span>}</header>
  <div className="asset-tools"><h2>Active assets</h2><button className="primary" onClick={()=>setAction({kind:'add'})}><Plus size={16}/>Add asset</button></div>
  {error&&<p role="alert">{error}</p>}
  {rows&&!active.length&&<p>No active assets.</p>}
