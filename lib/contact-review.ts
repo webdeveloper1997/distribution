@@ -31,6 +31,14 @@ export function pendingPatch(p:Party){
  if(previous!==base(p,result))throw Error('Details changed since submission.');
  return result;
 }
+export function pendingCoordinates(p:Retailer){
+ const review=p.contactReview;
+ if(!review||p.deletedAt||p.mergedInto)return null;
+ try{
+  const patch=pendingPatch(p);
+  return 'location' in patch&&typeof patch.location==='string'&&patch.location!==p.location&&hasRetailerCoordinates(patch.location)?review:null;
+ }catch{return null;}
+}
 export function displayContact<T extends Party>(p:T):T{
  try{return p.contactReview?{...p,...pendingPatch(p)}:p;}catch{return p;}
 }

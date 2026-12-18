@@ -337,3 +337,8 @@
  .coordinates-dialog{margin:auto auto max(10px,env(safe-area-inset-bottom));border-radius:22px;width:calc(100% - 20px)}
  .coordinates-dialog form{padding:16px}
 }
+.retailer-card.pending-coordinates{background:#fff6d9;border-color:#e6ce83}
+.retailer-card.pending-coordinates:hover{border-color:#cfa843}
+.pending-coordinates .retailer-coordinate-status{color:#735817}
+.coordinates-pin.coordinates-pin-pending{background:#fff1c9;color:#805b13}
+.coordinates-pending-message{padding:13px 14px;border:1px solid #eed99c;border-radius:12px;background:#fffae9;color:#654a16;font-size:14px;line-height:1.5;overflow-wrap:anywhere}

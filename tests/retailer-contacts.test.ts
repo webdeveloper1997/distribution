@@ -4,7 +4,7 @@ import {retailerContacts,contactFields,contactSearch} from '../lib/retailer-cont
 import {makeRetailer} from '../lib/new-retailer';
 import {makeMergedRetailer,sameMergeSource,mergedContactDetails} from '../lib/retailer-merge';
 import {today,type Retailer} from '../lib/ledger';
-import {contactRequest,pendingPatch} from '../lib/contact-review';
+import {contactRequest,pendingCoordinates,pendingPatch} from '../lib/contact-review';
 const shop:Retailer={id:'one',name:'Shop',phone:'03001234567',area:'',location:'',asOf:today(),opening:[0,0,0,0]};
 test('coordinate requests change only location and detect concurrent location edits',()=>{
  const actor={uid:'staff',name:'Hassan'},location='33.693800, 73.065200';
@@ -13,6 +13,10 @@ test('coordinate requests change only location and detect concurrent location ed
  assert.throws(()=>pendingPatch({...shop,contactReview,location:'Another location'}),/changed since submission/);
  assert.throws(()=>contactRequest(actor,shop,{location:'An address'}));
  assert.throws(()=>contactRequest(actor,{...shop,accountType:'customer'},{location}));
+ assert.equal(pendingCoordinates({...shop,contactReview})?.author,'Hassan');
+ assert.equal(pendingCoordinates({...shop,location}),null);
+ assert.equal(pendingCoordinates({...shop,contactReview:contactRequest(actor,shop,{notes:'Call first'})}),null);
+ assert.equal(pendingCoordinates({...shop,location,contactReview:contactRequest(actor,{...shop,location},{name:shop.name,contacts:[],location})}),null);
 });
 test('legacy phone remains visible with an optional blank name; explicit removal stays empty',()=>{assert.deepEqual(retailerContacts(shop),[{phone:shop.phone,name:''}]);assert.deepEqual(retailerContacts({...shop,contacts:[]}),[]);assert.deepEqual(retailerContacts({...shop,phone:''}),[]);});
 test('saves trimmed named and unnamed numbers while retaining the first-number legacy mirror',()=>{const fields=contactFields([{phone:' 03001234567 ',name:' Ahmed '},{phone:'03007654321',name:''},{phone:' ',name:' '}]);assert.deepEqual(fields,{phone:shop.phone,contacts:[{phone:shop.phone,name:'Ahmed'},{phone:'03007654321',name:''}]});assert.deepEqual(contactFields([]),{phone:'',contacts:[]});assert.match(contactSearch({...shop,...fields}),/Ahmed.*03007654321/);fields.contacts[0].name='Changed';assert.equal(shop.contacts,undefined);});
