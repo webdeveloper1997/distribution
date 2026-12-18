@@ -4,7 +4,16 @@ import {retailerContacts,contactFields,contactSearch} from '../lib/retailer-cont
 import {makeRetailer} from '../lib/new-retailer';
 import {makeMergedRetailer,sameMergeSource,mergedContactDetails} from '../lib/retailer-merge';
 import {today,type Retailer} from '../lib/ledger';
+import {contactRequest,pendingPatch} from '../lib/contact-review';
 const shop:Retailer={id:'one',name:'Shop',phone:'03001234567',area:'',location:'',asOf:today(),opening:[0,0,0,0]};
+test('coordinate requests change only location and detect concurrent location edits',()=>{
+ const actor={uid:'staff',name:'Hassan'},location='33.693800, 73.065200';
+ const contactReview=contactRequest(actor,shop,{location});
+ assert.deepEqual(pendingPatch({...shop,contactReview,name:'Renamed',area:'New area'}),{location});
+ assert.throws(()=>pendingPatch({...shop,contactReview,location:'Another location'}),/changed since submission/);
+ assert.throws(()=>contactRequest(actor,shop,{location:'An address'}));
+ assert.throws(()=>contactRequest(actor,{...shop,accountType:'customer'},{location}));
+});
 test('legacy phone remains visible with an optional blank name; explicit removal stays empty',()=>{assert.deepEqual(retailerContacts(shop),[{phone:shop.phone,name:''}]);assert.deepEqual(retailerContacts({...shop,contacts:[]}),[]);assert.deepEqual(retailerContacts({...shop,phone:''}),[]);});
 test('saves trimmed named and unnamed numbers while retaining the first-number legacy mirror',()=>{const fields=contactFields([{phone:' 03001234567 ',name:' Ahmed '},{phone:'03007654321',name:''},{phone:' ',name:' '}]);assert.deepEqual(fields,{phone:shop.phone,contacts:[{phone:shop.phone,name:'Ahmed'},{phone:'03007654321',name:''}]});assert.deepEqual(contactFields([]),{phone:'',contacts:[]});assert.match(contactSearch({...shop,...fields}),/Ahmed.*03007654321/);fields.contacts[0].name='Changed';assert.equal(shop.contacts,undefined);});
 test('requires a number for a name and rejects duplicates, oversized fields and too many contacts',()=>{for(const rows of [[{phone:'',name:'Ahmed'}],[{phone:'1'.repeat(41),name:''}],[{phone:'123',name:'a'.repeat(101)}],[{phone:'0300 1234567',name:'A'},{phone:'03001234567',name:'B'}],Array.from({length:11},(_,i)=>({phone:String(i),name:''}))])assert.throws(()=>contactFields(rows));assert.equal(contactFields(Array.from({length:10},(_,i)=>({phone:String(i),name:''}))).contacts.length,10);});

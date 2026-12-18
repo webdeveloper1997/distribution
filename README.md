@@ -120,4 +120,4 @@ In the test workspace, the Tajammul and Imran previews can receive handovers add
 
 My wallet previews pending incoming cash and wallet portions in red. Only accepted wallet amounts appear in the company transfer selector. The app-generated deposit record ID is separate from the receiving provider’s transaction reference, which prevents repeated credits for one payment.
 
-Retailer cards are light red while their saved location lacks a valid latitude and longitude. Use Retailer filters → Location → GPS coordinates to find shops with or without coordinates. Pending staff coordinate changes remain marked until admin approval.
+Retailer cards are light red while their saved location lacks a valid latitude and longitude. Use Retailer filters → Location → GPS coordinates to find shops with or without coordinates. The Add coordinates shortcut opens a GPS-only dialog with current-location capture and manual entry. Edit contact opens the full form. Pending staff coordinate changes remain marked until admin approval.

@@ -1,6 +1,7 @@
 import {z} from 'zod';
 import {doc,runTransaction,serverTimestamp,type Firestore} from './firestore';
 import {contactFields,retailerContacts} from './retailer-contacts';
+import {hasRetailerCoordinates} from './retailer-filters';
 import type {Retailer} from './ledger';
 import {defaultRouteCatalog,selectableAreas,type RouteCatalog} from './route-management';
 import type {Vendor} from './vendor-writes';
@@ -8,14 +9,15 @@ import type {Vendor} from './vendor-writes';
 export type ContactReview={uid:string;author:string;time:unknown;kind:'new'|'edit';body:string};
 type Party=Retailer|Vendor;
 const details=z.object({phone:z.string().max(40).optional(),name:z.string().trim().min(1).max(200),contacts:z.array(z.object({name:z.string().max(100),phone:z.string().max(40)})).max(10)});
-const changes=z.union([details.strict(),details.extend({location:z.string().max(1000),area:z.string().trim().max(200).optional()}).strict(),z.object({notes:z.string().max(20000)}).strict()]);
+const changes=z.union([details.strict(),details.extend({location:z.string().max(1000),area:z.string().trim().max(200).optional()}).strict(),z.object({notes:z.string().max(20000)}).strict(),z.object({location:z.string().trim().max(100).refine(hasRetailerCoordinates)}).strict()]);
 function normalized(p:Party,input:unknown){
  const data=changes.parse(input);
  if(('balancePaisa' in p||p.accountType==='customer')&&('notes' in data||'location' in data))throw Error('Only contact details can change.');
- return 'notes' in data?data:{...data,...contactFields(data.contacts)};
+ return 'contacts' in data?{...data,...contactFields(data.contacts)}:data;
 }
 function base(p:Party,patch:object){
  if('notes' in patch)return JSON.stringify(['notes' in p?p.notes:null]);
+ if('location' in patch&&!('contacts' in patch))return JSON.stringify(['location' in p?p.location:null]);
  return JSON.stringify([p.name,p.phone,retailerContacts(p).map(c=>[c.name,c.phone]),...('location' in patch&&'location' in p?[p.location]:[]),...('area' in patch&&'area' in p?[p.area]:[])]);
 }
 export function contactRequest(actor:{uid:string;name:string},p?:Party,input?:unknown){
