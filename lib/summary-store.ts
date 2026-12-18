@@ -21,13 +21,14 @@ async function fingerprint(db:Firestore,from:string,to:string,history:Entry[],di
  const size=async(name:string)=>(await getAggregateFromServer(collection(db,name),{n:count()})).data().n;
  const staff=await readReportRows(db,'staffDirectory');
  const checks=await Promise.all([latest('retailers','ledgerUpdatedAt'),latest('saleCosts','updatedAt'),latest('saleReturnCosts','createdAt'),
-  versions('expenses'),versions('inventoryProducts'),versions('analyticsPlans'),size('vendorEntries'),size('entries')]);
+  versions('expenses'),versions('inventoryProducts'),versions('analyticsPlans'),size('vendorEntries'),size('entries'),
+  latest('expenseCategories','updatedAt')]);
  // Bind the copy to the loaded ledger too. Backfills, offline changes and
  // different customer classifications cannot silently reuse a previous copy.
  const entries=history.map(e=>[e.id,e.pnl,e.status,e.type,e.date,e.retailerId,e.amount,e.itemsJson,e.returnInfo,e.createdBy,e.createdName,e.submittedBy]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])));
  const customers=[...directory.values()].filter(r=>r.accountType==='customer').map(r=>r.id).sort();
  const archived=[...directory.values()].filter(r=>r.deletedAt||r.mergedInto).map(r=>[r.id,!!r.deletedAt,r.mergedInto]).sort();
- return digest(JSON.stringify([2,archived,from,to,checks,staff.map(s=>[s.id,s.data().name]),entries,customers]));
+ return digest(JSON.stringify([3,archived,from,to,checks,staff.map(s=>[s.id,s.data().name]),entries,customers]));
 }
 type Options={from:string;to:string;history:Entry[];directory:Map<string,Retailer>;uid:string;admin:boolean;force?:boolean};
 export async function loadSummary(db:Firestore,o:Options):Promise<{summary:Summary;mode:'stored'|'rebuilt'|'direct'}>{

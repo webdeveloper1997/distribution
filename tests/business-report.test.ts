@@ -163,6 +163,20 @@ test('oil channels reconcile after returns, explicit overrides and supply exclus
 });
 
 import {reportSession,vendorWindow} from '../lib/report-session';
+test('expense analytics groups historical and new expenses under the current category name',async()=>{
+ const saved={date:'2026-12-02',status:'approved',categoryId:'petrol',categoryName:'Traveling Expense',amount:300};
+ const session=reportSession('2026-12-01','2026-12-31',async name=>{
+  const rows=name==='expenseCategories'?[{id:'petrol',name:'Imran Petrol',active:false}]:name==='expenses'?[
+   {id:'old',...saved},{id:'new',...saved,categoryName:'Imran Petrol',amount:200},
+   {id:'legacy',...saved,categoryId:'missing',categoryName:'Other Expense',amount:100}
+  ]:[];
+  return rows.map(({id,...data})=>({id,data:()=>data})) as unknown as Awaited<ReturnType<Parameters<typeof reportSession>[2]>>;
+ });
+ const report=buildSummary(await session.load('Team',[],new Map())).Oil;
+ assert.deepEqual([...report.categories],[['Imran Petrol',500],['Other Expense',100]]);
+ assert.equal(report.spend,600);
+ assert.equal(saved.categoryName,'Traveling Expense');
+});
 test('analytics retains the selected period and all purchase windows, ignoring sales-only schemes',()=>{
  const plans=[scheme,{...scheme,from:'2025-01-01',basis:'Sales' as const}].map((terms,i)=>({id:String(i),version:1,plan:{type:'scheme' as const,terms}}));
  assert.deepEqual(vendorWindow('2026-12-01','2026-12-31',plans),{from:'2026-10-01',to:'2026-12-31'});

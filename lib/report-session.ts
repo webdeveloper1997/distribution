@@ -1,6 +1,7 @@
 import {collection,getDocsFromServer,query,type Firestore,documentId,where,type QueryConstraint,type QueryDocumentSnapshot} from './firestore';
 import {decodeEntry} from './entry-document';
 import type {CostRow} from './business-report';
+import type {Expense} from './expenses';
 import {checkPlan,type Source,type Saved} from './management';
 import {today,type Retailer,type Entry} from './ledger';
 import type {InventoryProduct} from './inventory';
@@ -31,10 +32,11 @@ async function core(from:string,to:string,read:Read){
   const window=vendorWindow(from,to,plans);
   return read('vendorEntries',...range(window.from,window.to));
  });
- const [ledger,expenses,stock,purchases,customers,plans]=await Promise.all([
+ const [ledger,expenses,stock,purchases,customers,plans,expenseCategories]=await Promise.all([
   read('entries',...range(from,to)),read('expenses',...range(from,to)),read('inventoryProducts'),vendorReady,
-  read('retailers',where('accountType','==','customer')),plansReady
+  read('retailers',where('accountType','==','customer')),plansReady,read('expenseCategories')
  ]);
+ const categoryNames=new Map(expenseCategories.map(d=>[d.id,d.data().name as string]));
  const entries=ledger.map(d=>decodeEntry(d.data(),d.id));
  const costs=new Map<string,CostRow>();
  for(const returns of [false,true]){
@@ -46,7 +48,10 @@ async function core(from:string,to:string,read:Read){
  }
  const products=stock.map(d=>({...d.data(),id:d.id} as InventoryProduct));
  return {from,to,now:today(),entries,costs,stock:products,plans,
-  expenses:expenses.map(d=>({...d.data(),id:d.id} as Source['expenses'][number])),
+  expenses:expenses.map(d=>{
+   const expense=d.data() as Expense;
+   return {...expense,id:d.id,categoryName:categoryNames.get(expense.categoryId)||expense.categoryName};
+  }),
   purchases:vendorRows(purchases),catalog:new Map(products.map(p=>[p.id,p])),customers:new Set(customers.map(d=>d.id))};
 }
 
