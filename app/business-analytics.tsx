@@ -9,6 +9,7 @@ import {businessReport,personalReport} from '@/lib/business-report';
 import {reportGroup} from '@/lib/report-session';
 import {openBusinessReport,loadZicProducts} from '@/lib/business-reader';
 import {FieldSales} from './field-sales';
+import RetailerCoverage from './retailer-coverage';
 import {fieldAudience} from '@/lib/field-sales';
 import {useAccount} from './auth-gate';
 import {loadSummary} from '@/lib/summary-store';
@@ -118,12 +119,12 @@ function Results({r,view,channel='Combined',children}:{r:Report;view:string;chan
  <Bars title="Litres purchased by product" rows={products.filter(([,m])=>m.bought).sort((a,b)=>b[1].bought-a[1].bought).map(([id,m])=>[r.productNames.get(id)!,m.bought])} format={litres}/></>}
  </>;
 }
-export default function BusinessAnalytics({credit,entries=[],status,directory}:{directory:Map<string,Retailer>;credit?:ReactNode;entries?:Entry[];status?:string}){
+export default function BusinessAnalytics({credit,entries=[],status,directory,loaded}:{loaded:boolean;directory:Map<string,Retailer>;credit?:ReactNode;entries?:Entry[];status?:string}){
  const {profile,scope}=useAccount();
- if(!hasAdminPermissions(profile.role))return <Personal key={scope+profile.role} entries={entries.filter(e=>!directory.get(canonicalRetailerId(e.retailerId,directory))?.deletedAt)} status={status} uid={profile.uid} zic={profile.role==='zic-salesperson'}>{credit}</Personal>;
- return <Dashboard key={scope+profile.role} credit={credit} history={entries} directory={directory} status={status}/>;
+ if(!hasAdminPermissions(profile.role))return <Personal key={scope+profile.role} entries={entries} directory={directory} status={status} loaded={loaded} uid={profile.uid} zic={profile.role==='zic-salesperson'}>{credit}</Personal>;
+ return <Dashboard key={scope+profile.role} credit={credit} history={entries} directory={directory} status={status} loaded={loaded}/>;
 }
-function Dashboard({credit,history,directory,status}:{credit?:ReactNode;history:Entry[];directory:Map<string,Retailer>;status?:string}){
+function Dashboard({credit,history,directory,status,loaded}:{loaded:boolean;credit?:ReactNode;history:Entry[];directory:Map<string,Retailer>;status?:string}){
  const {profile}=useAccount();
  const [channel,setChannel]=useState<Channel>('Combined'),[editing,edit]=useState(false);
  const [division,setDivision]=useState<'Oil'|'Supply'|'Company'>('Oil');
@@ -174,12 +175,8 @@ function Dashboard({credit,history,directory,status}:{credit?:ReactNode;history:
  <div className="biz-toolbar">
  <label className="biz-picker"><BarChart3 size={19}/><select aria-label="Analytics report" value={view} onChange={e=>setView(e.target.value)}>
  {['Results','Team','Litres','Targets','Stock','Customers','Cash',...(credit?['Credit']:[])].map(v=><option key={v}>{v}</option>)}</select><ChevronDown size={16}/></label>
- {view!=='Credit'&&<button className="biz-range" aria-expanded={editing} onClick={()=>edit(!editing)}><CalendarDays size={16}/>{label(period.from)} – {label(period.to)}</button>}
+ <button className="biz-range" aria-expanded={editing} onClick={()=>edit(!editing)}><CalendarDays size={16}/>{label(period.from)} – {label(period.to)}</button>
  </div>
- {view==='Credit'?credit:<>
- {['Results','Team','Litres','Customers'].includes(view)&&<div className="biz-tabs" role="group" aria-label="Business">{(['Oil','Supply','Company'] as const).map(s=><button key={s} aria-pressed={division===s} onClick={()=>setDivision(s)}>{s}</button>)}</div>}
- {division==='Oil'&&view==='Results'&&<div className="biz-channels" role="group" aria-label="Oil channel">{choices.map(c=><button key={c} aria-pressed={channel===c} onClick={()=>setChannel(c)}>{c}</button>)}</div>}
- {view==='Targets'||view==='Cash'?<p>Uses the saved scheme dates or today’s balances. Open the date range to refresh.</p>:null}
  {editing&&<article className="biz-dates"><div className="biz-tabs">{[['Today',now],['Last 7 days',addDays(now,-6)],['This month',start]].map(([name,date])=><button key={name} onClick={()=>{setFrom(date);setTo(now);setPeriod({from:date,to:now,force:false});edit(false);}}>{name}</button>)}</div>
  <form onSubmit={e=>{e.preventDefault();if(valid){setPeriod({from,to,force:from===period.from&&to===period.to});edit(false);}}}>
  <label>From<input required type="date" max={now} value={from} onChange={e=>setFrom(e.target.value)}/></label>
@@ -187,6 +184,11 @@ function Dashboard({credit,history,directory,status}:{credit?:ReactNode;history:
  <button disabled={!valid} className="primary"><RefreshCw size={15}/> {from===period.from&&to===period.to?'Refresh':'Apply'}</button></form>
  {!valid&&<p>Choose up to 93 days ending today or earlier.</p>}
  </article>}
+ <RetailerCoverage entries={history} directory={directory} from={period.from} to={period.to} ready={loaded&&synced}/>
+ {view==='Credit'?credit:<>
+ {['Results','Team','Litres','Customers'].includes(view)&&<div className="biz-tabs" role="group" aria-label="Business">{(['Oil','Supply','Company'] as const).map(s=><button key={s} aria-pressed={division===s} onClick={()=>setDivision(s)}>{s}</button>)}</div>}
+ {division==='Oil'&&view==='Results'&&<div className="biz-channels" role="group" aria-label="Oil channel">{choices.map(c=><button key={c} aria-pressed={channel===c} onClick={()=>setChannel(c)}>{c}</button>)}</div>}
+ {view==='Targets'||view==='Cash'?<p>Uses the saved scheme dates or today’s balances. Open the date range to refresh.</p>:null}
  {period.from<'2026-12-01'&&<p>Before 1 December 2026, history may be incomplete.</p>}
  {group==='Summary'&&!synced?<p role="status">Waiting for a complete ledger before calculating results. {status}</p>:error?<p role="alert">Report unavailable. {error} Use Refresh to retry.</p>:summary||d?<>{status!=='All changes synced'&&<p role="alert">Ledger sync incomplete. Balances and historical activity may be partial. {status}</p>}
  {summary?<>
@@ -201,7 +203,7 @@ function Dashboard({credit,history,directory,status}:{credit?:ReactNode;history:
  </>}</section>;
 }
 
-function Personal({entries,uid,zic,status,children}:{entries:Entry[];uid:string;zic:boolean;status?:string;children:ReactNode}){
+function Personal({entries,directory,uid,zic,status,loaded,children}:{loaded:boolean;entries:Entry[];directory:Map<string,Retailer>;uid:string;zic:boolean;status?:string;children:ReactNode}){
  const {profile}=useAccount(),audience=fieldAudience(profile.role,profile.name);
  const [team,showTeam]=useState(false);
  const [month,setMonth]=useState(today().slice(0,7)),[allowed,setAllowed]=useState<Set<string>>(),[failed,setFailed]=useState(false);
@@ -211,8 +213,10 @@ function Personal({entries,uid,zic,status,children}:{entries:Entry[];uid:string;
   loadZicProducts().then(ids=>{if(active)setAllowed(ids);}).catch(()=>{if(active)setFailed(true);});
   return()=>{active=false;};
  },[zic]);
- const r=personalReport(entries,uid,month,allowed);
+ const r=personalReport(entries.filter(e=>!directory.get(canonicalRetailerId(e.retailerId,directory))?.deletedAt),uid,month,allowed);
+ const now=today(),monthEnd=addDays(addDays(month+'-01',32).slice(0,8)+'01',-1);
  return <section className="biz"><label className="biz-month"><UserRound size={18}/>{zic?'ZIC performance':team?'Oil performance':'My performance'}<input aria-label="Performance month" type="month" required value={month} max={today().slice(0,7)} onChange={e=>{if(e.target.value)setMonth(e.target.value);}}/></label>
+ <RetailerCoverage entries={entries} directory={directory} from={month+'-01'} to={now<monthEnd?now:monthEnd} ready={loaded&&status==='All changes synced'}/>
  {audience&&<div className="biz-tabs" role="group" aria-label="Sales coverage"><button aria-pressed={!team} onClick={()=>showTeam(false)}>My performance</button><button aria-pressed={team} onClick={()=>showTeam(true)}>{zic?'All ZIC sales':'All Oil sales'}</button></div>}
  {team&&audience?<FieldSales key={audience+month} audience={audience} month={month}/>:zic&&!allowed?<p role="status">{failed?'Reconnect and reopen Analytics to verify ZIC products.':'Checking ZIC products…'}</p>:<>
  <div className="biz-hero"><small>My approved {zic?'ZIC ':''}sales · before returns</small><strong>{rs(r.sales)}</strong><span>{litres([...r.volumes.values()].reduce((a,b)=>a+b,0))} sold</span></div>

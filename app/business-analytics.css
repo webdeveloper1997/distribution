@@ -166,3 +166,20 @@
 .supply-order-form label{display:grid;gap:5px;min-width:0}
 .supply-order-form :is(input,select){width:100%;min-width:0}
 .supply-order-actions{grid-column:1/-1;justify-content:flex-end}
+
+.biz .retailer-coverage{display:grid;gap:12px;border-color:#d4e7df;background:linear-gradient(145deg,#f4fbf7,#fff 65%)}
+.retailer-coverage header{display:flex;align-items:center;gap:10px}
+.retailer-coverage header h3,.retailer-coverage header p{margin:0}
+.coverage-icon{width:40px;height:40px;flex:none;display:grid;place-items:center;border-radius:12px;background:#deefe5;color:#096451}
+.coverage-total{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;color:#365c4d}
+.coverage-total strong{font-size:clamp(23px,7cqi,33px);color:#163e32;letter-spacing:-.03em}
+.coverage-total b{color:#096451}
+.coverage-track,.coverage-track span{height:5px;border-radius:8px;display:block}
+.coverage-track{background:#e1ede7}
+.coverage-track span{background:#27816a}
+.retailer-coverage dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0}
+.retailer-coverage dl div{display:grid;gap:4px;background:#f0f7f3;border-radius:10px;padding:9px 10px}
+.retailer-coverage dl div:last-child{background:#faf4e6}
+.retailer-coverage dt{font-size:12px;color:#426050}
+.retailer-coverage dd{font-size:21px;font-weight:750;line-height:1.1;margin:0}
+@container analytics (min-width:540px){.retailer-coverage dl{grid-template-columns:repeat(4,minmax(0,1fr))}}

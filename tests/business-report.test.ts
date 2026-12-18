@@ -307,3 +307,23 @@ test('Oil and ZIC sales summaries split approved channels and keep management da
  assert.equal(fieldAudience('salesman','Tajammul'),'oil');
  assert.equal(fieldAudience('zic-salesperson','Hassan'),'zic');
 });
+
+import {retailerCoverage} from '../lib/retailer-coverage';
+test('retailer coverage counts active retailers once across sales and recoveries',()=>{
+ const shop=(id:string,fields:Partial<Retailer>={})=>[id,{id,...fields} as Retailer] as const;
+ const directory=new Map([
+  shop('sale'),shop('recovery'),shop('both'),shop('untouched'),
+  shop('old',{mergedInto:'both'}),shop('archive',{deletedAt:'2026-12-02'}),shop('customer',{accountType:'customer'})
+ ]);
+ const entry=(retailerId:string,type:Entry['type'],fields:Partial<Entry>={}):Entry=>({...sale,retailerId,type,...fields});
+ const entries=[
+  entry('sale','cash-sale'),entry('sale','sale'),entry('recovery','recovery'),
+  entry('both','sale'),entry('old','recovery'),entry('untouched','sale',{status:'pending'}),
+  entry('untouched','recovery',{date:'2026-11-30'}),entry('untouched','cash-sale',{date:'2026-12-19'}),
+  entry('untouched','sale',{status:'cancelled'}),entry('untouched','sale-return'),
+  entry('archive','sale'),entry('customer','sale'),entry('missing','sale')
+ ];
+ assert.deepEqual(retailerCoverage(entries,directory,'2026-12-01','2026-12-18'),{
+  active:4,touched:3,saleOnly:1,recoveryOnly:1,both:1,untouched:1
+ });
+});

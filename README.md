@@ -34,6 +34,7 @@ Credit sales are due one calendar month after the sale date. All signed-in roles
 Choose **Record payment → Paid from → No cash or bank** to reduce a payable without moving funds. **Increase payable** adds borrowing to principal and outstanding, including on settled accounts. Both actions appear in transaction history and leave cash and bank balances unchanged. Deploy the matching Firestore rules with the app.
 
 ### Analytics
+Retailer coverage appears at the top for every role and uses the synced ledger for the selected dates. Each active retailer is counted once across sale only, recovery only, both or no activity. Merged accounts count under their current retailer.
 Analytics opens Results, Team, Litres and Credit for management. Profit & Loss opens the same operating report. Use Apply or Refresh for a new server snapshot (up to 93 days). Approved sales include invoice discounts. Date-less return costs join by entry ID. Missing or mismatched costs block profit. Adjustments and supplier credit estimates remain outside operating profit. Customer-account sales default to Imran. Other sales and recoveries use recorder identity. Staff see personal monthly activity, with ZIC product filtering for the brand representative. Receipts are unallocated by brand. Family financing and imports require admin access, while accountants can manage bank facilities. Deploy rules and Hosting together.
 
 ### Management reports and business lines
