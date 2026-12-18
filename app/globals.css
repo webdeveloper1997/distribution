@@ -342,3 +342,7 @@
 .pending-coordinates .retailer-coordinate-status{color:#735817}
 .coordinates-pin.coordinates-pin-pending{background:#fff1c9;color:#805b13}
 .coordinates-pending-message{padding:13px 14px;border:1px solid #eed99c;border-radius:12px;background:#fffae9;color:#654a16;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+
+.party-business-tag{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0;color:#31554a;font-size:.8rem}
+.party-business-tag label{display:flex;align-items:center;gap:8px;margin:0}
+.party-business-tag select{width:auto;min-height:38px}

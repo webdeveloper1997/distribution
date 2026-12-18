@@ -1,6 +1,6 @@
 import type {Entry,Retailer} from './ledger';
 import {canonicalRetailerId} from './retailer-merge';
-import {allocations,type Saved} from './management';
+import {allocations,partyTags,saleBusiness,type Saved} from './management';
 import {itemSalesSummary} from './dsr-item-sales';
 import type {CatalogRow} from './business-report';
 
@@ -25,7 +25,7 @@ function add(to:Metrics,from:Metrics){
 }
 // Explicit projection. No document ids, party names, invoice payloads, balances or costs.
 export function fieldReports(entries:Entry[],directory:Map<string,Retailer>,plans:Saved[],catalog:Map<string,CatalogRow>,staff:Map<string,string>){
- const tags=allocations(plans),seen=new Set<string>();
+ const tags=allocations(plans),parties=partyTags(plans),seen=new Set<string>();
  const monthly=new Map<string,Entry[]>();
  for(const e of entries){
   if(seen.has(e.id)||!['sale','cash-sale','sale-return','recovery'].includes(e.type))continue;
@@ -41,7 +41,7 @@ export function fieldReports(entries:Entry[],directory:Map<string,Retailer>,plan
   const oil=groups(),zic=groups();
   for(const e of rows){
    const tag=tags.get('e'+e.id),original=e.returnInfo?.sourceSaleId,source=original?tags.get('e'+original):undefined;
-   if(tag?.line==='Supply')continue;
+   if(saleBusiness(e,tags,parties)==='Supply')continue;
    const customer=directory.get(e.retailerId)?.accountType==='customer';
    const channel=(tag?.wholesale??source?.wholesale??customer)?'Wholesale':'Distribution';
    const recorder=staff.get(e.submittedBy||e.createdBy||'')||e.createdName?.trim()||'Unassigned';

@@ -107,7 +107,7 @@ function Results({r,view,channel='Combined',children}:{r:Report;view:string;chan
  <Bars title="Sales before returns" rows={team.filter(([,m])=>m.sold).map(([n,m])=>[n,m.sold])}/>
  <Bars title="Recoveries by collector" rows={team.filter(([,m])=>m.received).map(([n,m])=>[n,m.received])}/>
  <Bars title="Net litres by staff member" rows={team.filter(([,m])=>m.ml).map(([n,m])=>[n,m.ml])} format={litres}/>
- <article><h3>Team breakdown</h3><p>Customers sales default to Imran. Other sales and receipts default to the recorder. Correct team attribution in Supply → Allocate posted transactions. Returns are shown separately.</p>
+ <article><h3>Team breakdown</h3><p>Customers sales default to Imran. Other sales and receipts default to the recorder. Returns are shown separately.</p>
  {team.map(([n,m])=><details key={n}><summary>{n} · {m.count} invoices</summary><Lines rows={[['Sales',m.sold],['Returns recorded',m.returned],['Recoveries',m.received]]}/><p>{litres(m.ml)} net · {litres(m.zic)} ZIC</p></details>)}</article></>}
  {view==='Litres'&&<>
  <div className="biz-hero"><small>Net litres sold · all brands</small><strong>{litres(t.ml)}</strong><span>{litres(t.zic)} ZIC · {litres(t.bought)} purchased across brands</span></div>
@@ -173,7 +173,7 @@ function Dashboard({credit,history,directory,status}:{credit?:ReactNode;history:
  return <section className="biz" aria-label="Business analytics">
  <div className="biz-toolbar">
  <label className="biz-picker"><BarChart3 size={19}/><select aria-label="Analytics report" value={view} onChange={e=>setView(e.target.value)}>
- {['Results','Team','Litres','Targets','Stock','Customers','Cash','Supply',...(credit?['Credit']:[])].map(v=><option key={v}>{v}</option>)}</select><ChevronDown size={16}/></label>
+ {['Results','Team','Litres','Targets','Stock','Customers','Cash',...(credit?['Credit']:[])].map(v=><option key={v}>{v}</option>)}</select><ChevronDown size={16}/></label>
  {view!=='Credit'&&<button className="biz-range" aria-expanded={editing} onClick={()=>edit(!editing)}><CalendarDays size={16}/>{label(period.from)} – {label(period.to)}</button>}
  </div>
  {view==='Credit'?credit:<>

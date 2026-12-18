@@ -79,6 +79,22 @@ test('supply orders split expenses without duplicating company cost or sales',()
  assert.deepEqual(summary.Company.expenseDetails.map(e=>e.amount),[100]);
  assert.equal(incentive(d,scheme).volume,0);
 });
+test('Supply tags and the Supply expense category classify reporting automatically',()=>{
+ const d=fixture();
+ d.plans=[
+  {id:'op-party-cc',version:1,plan:{type:'party',line:'Supply'}},
+  {id:'op-party-vv',version:1,plan:{type:'party',line:'Supply'}},
+ ];
+ d.expenses[0].categoryId='supply-business-expenses';
+ const summary=decodeSummary(encodeSummary(buildSummary(d)),d.history);
+ assert.deepEqual([summary.Oil.net,summary.Oil.spend,summary.Supply.net,summary.Supply.spend,summary.Company.result],[0,0,900,100,200]);
+ assert.equal(summary.Supply.total.zicBought,1400);
+ assert.equal(incentive(d,scheme).volume,0);
+ d.plans[0].plan={type:'party',line:'Both'};
+ assert.equal(divide(d,'Oil').report.net,900);
+ d.plans.push({id:'op-allocation-es',version:1,plan:{type:'allocation',line:'Supply',job:'op-order-old'}});
+ assert.equal(divide(d,'Supply').report.net,900);
+});
 test('forecast counts bank maturity once and excludes closed plans and unlikely receipts from firm cash',()=>{
  const d=fixture();
  d.bank=[{name:'Bank',maturityDate:'2026-12-23',outstandingPaisa:4000}];

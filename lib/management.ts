@@ -1,3 +1,4 @@
+import {SUPPLY_EXPENSE_CATEGORY} from './expenses';
 import {pnlStart,quarterSchedule} from './pnl';
 import {z} from 'zod';
 import {businessReport,type ReportInput,type Spend,type Purchase} from './business-report';
@@ -39,7 +40,7 @@ export type Plan=z.infer<typeof plans>;
 export type Scheme=z.infer<typeof terms>;
 export type Saved={id:string;version:number;plan:Plan};
 export type Source=Omit<ReportInput,'expenses'|'purchases'>&{
- expenses:(Spend&{id:string;date:string;description:string})[];
+ expenses:(Spend&{id:string;date:string;description:string;categoryId?:string})[];
  purchases:(Purchase&{pnl?:boolean;id:string;date:string;amount:number;number:string;payment:string;advanceAppliedPaisa?:number})[];
  stock:InventoryProduct[];directory:Map<string,Retailer>;vendors:{id:string;name:string;balancePaisa:number}[];
  cash:number;bank:{name:string;maturityDate:string;outstandingPaisa:number}[];
@@ -53,21 +54,33 @@ export function checkPlan(id:string,body:unknown){
 export function allocations(saved:Saved[]){
  return new Map(saved.flatMap(({id,plan:p})=>p.type==='allocation'?[[id.slice('op-allocation-'.length),p] as const]:[]));
 }
+export type BusinessTag=Extract<Plan,{type:'party'}>['line'];
+type Allocations=ReturnType<typeof allocations>;
+type PartyTags=Map<string,BusinessTag>;
+export function partyTags(plans:Saved[]):PartyTags{
+ return new Map(plans.flatMap(({id,plan})=>plan.type==='party'?[[id.slice('op-party-'.length),plan.line] as const]:[]));
+}
+export function saleBusiness(entry:Entry,tags:Allocations,parties:PartyTags){
+ const original=entry.returnInfo?.sourceSaleId;
+ return tags.get('e'+entry.id)?.line??(original?tags.get('e'+original)?.line:undefined)??(parties.get('c'+entry.retailerId)==='Supply'?'Supply':'Oil');
+}
+function purchaseBusiness(p:Source['purchases'][number],tags:Allocations,parties:PartyTags){
+ return tags.get('v'+p.id)?.line??(parties.get('v'+p.vendorId)==='Supply'?'Supply':'Oil');
+}
 export function activeSource(d:Source):Source{
  const active=(e:Entry)=>!d.directory.get(canonicalRetailerId(e.retailerId,d.directory))?.deletedAt;
  return {...d,entries:d.entries.filter(active),history:d.history.filter(active)};
 }
 export function divide(d:Source,scope:string){
  d=activeSource(d);
- const tags=allocations(d.plans);
- function include(key:string){
-  const a=tags.get(key);
-  return scope==='Company'||(scope==='Oil'||scope==='Supply'?(a?.line||'Oil')===scope:a?.job===scope);
+ const tags=allocations(d.plans),parties=partyTags(d.plans);
+ function include(key:string,line:string){
+  return scope==='Company'||(scope==='Oil'||scope==='Supply'?line===scope:tags.get(key)?.job===scope);
  }
- const entries=d.entries.filter(e=>include('e'+e.id));
- const purchases=d.purchases.filter(p=>p.date>=d.from&&p.date<=d.to&&include('v'+p.id));
+ const entries=d.entries.filter(e=>include('e'+e.id,saleBusiness(e,tags,parties)));
+ const purchases=d.purchases.filter(p=>p.date>=d.from&&p.date<=d.to&&include('v'+p.id,purchaseBusiness(p,tags,parties)));
  const expenses=d.expenses.flatMap(x=>{
-  const tag=tags.get('x'+x.id),supply=tag?.line==='Supply'?Math.min(x.amount,tag.share??x.amount):0;
+  const tag=tags.get('x'+x.id),supply=x.categoryId===SUPPLY_EXPENSE_CATEGORY.id?x.amount:tag?.line==='Supply'?Math.min(x.amount,tag.share??x.amount):0;
   const amount=scope==='Company'?x.amount:scope==='Oil'?x.amount-supply:scope==='Supply'||tag?.job===scope?supply:0;
   return amount?[{...x,amount}]:[];
  });
@@ -90,7 +103,7 @@ export function divide(d:Source,scope:string){
 }
 export function incentive(d:Source,s:Scheme){
  d=activeSource(d);
- const rows=new Map<string,{ml:number;credit:number}>(),tags=allocations(d.plans);
+ const rows=new Map<string,{ml:number;credit:number}>(),tags=allocations(d.plans),parties=partyTags(d.plans);
  let volume=s.carry,weighted=0,bonusVolume=s.bonusOnlyRated?0:s.carry,missing=0;
  function add(id:string,day:string,pieces:number,size?:number|null){
   const p=d.catalog.get(id);
@@ -105,13 +118,13 @@ export function incentive(d:Source,s:Scheme){
   if(r||!s.bonusOnlyRated)bonusVolume+=ml;
  }
  if(s.basis==='Purchases'){
-  for(const p of d.purchases)if(p.kind==='purchase'&&p.vendorId===s.vendor&&p.date>=s.from&&p.date<=s.to&&tags.get('v'+p.id)?.line!=='Supply'){
+  for(const p of d.purchases)if(p.kind==='purchase'&&p.vendorId===s.vendor&&p.date>=s.from&&p.date<=s.to&&purchaseBusiness(p,tags,parties)!=='Supply'){
    if(!p.items?.length)missing++;
    for(const l of p.items||[])add(l.productId,p.date,l.quantityPieces,l.volumeMl);
   }
  }else{
   for(const e of d.history){
-   if(e.status!=='approved'||e.date<s.from||e.date>s.to||tags.get('e'+e.id)?.line==='Supply')continue;
+   if(e.status!=='approved'||e.date<s.from||e.date>s.to||saleBusiness(e,tags,parties)==='Supply')continue;
    if(e.type==='sale'||e.type==='cash-sale'){
     if(!e.items?.length)missing++;
     for(const l of e.items||[])add(l.productId,e.date,l.quantityPieces,l.volumeMl);
@@ -195,7 +208,7 @@ export function capital(d:Source,customers:ReturnType<typeof insights>['customer
 // Keep supplier confirmations separate when the amount does not reconcile.
 export function profitBridge(d:Source){
  d=activeSource(d);
- const tags=allocations(d.plans),orders=new Map(d.purchases.filter(p=>p.kind==='purchase'&&tags.get('v'+p.id)?.line!=='Supply').map(p=>[p.id,p]));
+ const tags=allocations(d.plans),parties=partyTags(d.plans),orders=new Map(d.purchases.filter(p=>p.kind==='purchase'&&purchaseBusiness(p,tags,parties)!=='Supply').map(p=>[p.id,p]));
  let conditional=0,confirmed=0,unmatched=0;
  for(const {plan} of d.plans){
   if(plan.type!=='scheme')continue;
@@ -207,7 +220,7 @@ export function profitBridge(d:Source){
    weighted+=ml*((rate?.price??0)+(!s.bonusOnlyRated||rate?s.extra??0:0));
   }
   for(const e of d.entries){
-   if(e.status!=='approved'||tags.get('e'+e.id)?.line==='Supply')continue;
+   if(e.status!=='approved'||saleBusiness(e,tags,parties)==='Supply')continue;
    const refund=e.type==='sale-return';
    if(!refund&&e.type!=='sale'&&e.type!=='cash-sale')continue;
    if(s.basis==='Sales'){

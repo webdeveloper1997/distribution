@@ -5,7 +5,7 @@ import {useAccount} from './auth-gate';
 import {savePlan} from '@/lib/business-reader';
 import type {Summary} from '@/lib/analytics-summary';
 import {quarterSchedule} from '@/lib/pnl';
-import {activeSource,allocations,capital,divide,incentive,insights,terms,type Plan,type Saved,type Scheme,type Source} from '@/lib/management';
+import {activeSource,capital,divide,incentive,insights,terms,type Plan,type Saved,type Scheme,type Source} from '@/lib/management';
 import {daysBetween,money} from '@/lib/ledger';
 import {Bars,Lines,litres,rs} from './report-ui';
 
@@ -215,69 +215,6 @@ export function DivisionSummary(props:{d:Source}|{summary:Summary}){
   const r='summary' in props?props.summary[n]:divide(props.d,n).report;return [n,money(r.net),r.gross===null?'Review':money(r.gross),money(r.spend),r.result===null?'Review':money(r.result)];
  })}/><p>Unassigned transactions default to Oil. The company counts each transaction once.</p></article>;
 }
-type Job=Extract<Plan,{type:'order'}>;
-function Supply({d,save}:Editor){
- const orders=d.plans.flatMap(r=>r.plan.type==='order'?[{id:r.id,j:r.plan}]:[]);
- const parties:PickList=[...d.directory.values()].filter(r=>!r.mergedInto&&!r.deletedAt).map(r=>[r.id,r.name]);
- const [party,setParty]=useState(''),[orderId,choose]=useState('');
- const tag=d.plans.find(x=>x.id==='op-party-'+party)?.plan;
- const blank:Job={type:'order',date:d.now,customer:'',vendor:'',title:''};
- const [job,setJob]=useState(blank);
- const [query,search]=useState(''),[kind,filter]=useState('All');
- const tags=allocations(d.plans);
- const records=[
-  ...d.entries.filter(e=>e.status==='approved'&&['sale','sale-return','cash-sale','recovery','adjustment'].includes(e.type)).map(e=>({key:'e'+e.id,date:e.date,caption:e.type+' · '+(e.number||e.id)+' · '+(d.directory.get(e.retailerId)?.name||''),amount:e.amount,wholesale:d.customers.has(e.retailerId)})),
-  ...d.purchases.filter(p=>p.date>=d.from&&p.date<=d.to&&['payment','purchase','adjustment'].includes(p.kind)).map(p=>({key:'v'+p.id,date:p.date,caption:p.kind+' · '+(p.number||p.id)+' · '+(d.vendors.find(v=>v.id===p.vendorId)?.name||'Vendor'),amount:p.amount,wholesale:false})),
-  ...d.expenses.filter(e=>e.status==='approved').map(x=>({key:'x'+x.id,date:x.date,caption:x.categoryName+(x.description?' · '+x.description:''),amount:x.amount,wholesale:false}))
- ].sort((a,b)=>b.date.localeCompare(a.date));
- const [limit,more]=useState(25);
- const list=records.filter(x=>(kind==='All'||(tags.get(x.key)?.line||'Oil')===kind)&&(x.caption+' '+x.date).toLowerCase().includes(query.toLowerCase()));
- return <>
- <DivisionSummary d={d}/>
- <article><h3>Customer and vendor tags</h3>
- <Select label="Party" value={party} set={setParty} options={[[ '', 'Select party'],...parties.map(([id,n])=>['c'+id,'Customer · '+n] as [string,string]),...d.vendors.map(v=>['v'+v.id,'Vendor · '+v.name] as [string,string])]}/>
- {party&&<><p>Current tag · {tag?.type==='party'?tag.line:'Oil'}</p>{(['Oil','Supply','Both'] as const).map(line=><Action key={line} run={()=>save('op-party-'+party,{type:'party',line})}>{line}</Action>)}</>}
- <p>Tags describe the party. Assign posted transactions below so changing a tag never moves historical profit.</p></article>
- <article><h3>Supply orders</h3>
- {!orders.length&&<p>No orders yet. Add the parties in Customers or Vendors first.</p>}
- <div className="biz-fields">
- <Field label="Order reference" value={job.title} set={title=>setJob({...job,title})}/>
- <Field date label="Order date" value={job.date} set={date=>setJob({...job,date})}/>
- <Select label="Customer" value={job.customer} set={customer=>setJob({...job,customer})} options={[[ '', 'Choose customer'],...parties]}/>
- <Select label="Vendor" value={job.vendor} set={vendor=>setJob({...job,vendor})} options={vendorOptions(d)}/>
- </div>
- <Action run={async()=>{if(await save(orderId||newId('order'),job)){choose('');setJob(blank);}}}>{orderId?'Update order':'Create order'}</Action>
- {orderId&&<Action run={()=>{choose('');setJob(blank);}}>Cancel</Action>}
- {orders.map(({id,j})=>{
-  const {input,report:r}=divide(d,id);
-  return <details key={id}><summary>{j.title} · {j.date} · {rs(r.result)}</summary>
-  <p>{d.directory.get(j.customer)?.name} · {d.vendors.find(v=>v.id===j.vendor)?.name} · selected period</p>
-  <Lines rows={[[ 'Purchases',input.purchases.filter(p=>p.kind==='purchase').reduce((a,p)=>a+p.amount,0)],['Net sales',r.net],['FIFO gross profit',r.gross],['Expenses',r.spend],['Result',r.result],['Recoveries',r.total.received],['Vendor payments',d.purchases.filter(p=>p.date>=d.from&&p.date<=d.to&&tags.get('v'+p.id)?.job===id&&(p.kind==='payment'||p.kind==='purchase'&&p.payment==='cash')).reduce((a,p)=>a+p.amount,0)]]}/>
-  <Action run={()=>{choose(id);setJob(j);}}>Edit order</Action></details>;
- })}
- </article>
- <article><h3>Allocate posted transactions</h3>
- <p>Use the usual ledger, purchases and expense forms first. Assign each invoice or receipt once. Split expenses by entering only the Supply share. Record mixed orders on separate invoices. You can correct the team attribution here without changing the original recorder. This changes reporting only.</p>
- <div className="biz-fields"><Field label="Search reference or name" value={query} set={search}/><Select label="Business" value={kind} options={options(['All','Oil','Supply'])} set={filter}/></div>
- {list.slice(0,limit).map(x=>{
-  const a=tags.get(x.key);
-  return <details key={x.key+'-'+JSON.stringify(a)}><summary>{x.date} · {x.caption} · {rs(x.amount)} · {a?.line||'Oil'} {orders.find(o=>o.id===a?.job)?.j.title}</summary>
-  <Allocation record={x} initial={a} jobs={orders.map(o=>[o.id,o.j.title])} save={save}/></details>;
- })}
- {list.length>limit&&<Action run={()=>more(limit+25)}>Show more ({list.length-limit})</Action>}
- </article></>;
-}
-type AllocationPlan=Extract<Plan,{type:'allocation'}>;
-function Allocation({record:x,initial,jobs,save}:{record:{key:string;amount:number;wholesale:boolean};initial?:AllocationPlan;jobs:PickList;save:Editor['save']}){
- const [line,set]=useState(initial?.job||initial?.line||'Oil'),[share,split]=useState(initial?.share??x.amount),[whole,toggle]=useState(initial?.wholesale??x.wholesale);
- const [actor,setActor]=useState(initial?.actor||'');
- const bill=x.key.startsWith('x')&&line!=='Oil';
- return <><Select label="Business / order" options={[...options(['Oil','Supply']),...jobs]} value={line} set={set}/>
- {bill&&<Amount label="Supply share (Rs)" value={share} set={split}/>}
- {x.key.startsWith('e')&&<Select label="Team report · seller or collector" options={[[ '', 'Default attribution'],...options(['Imran','Hassan','Tajammul'])]} value={actor} set={setActor}/>}
- {x.key.startsWith('e')&&<label className="biz-tick"><input type="checkbox" checked={whole} onChange={e=>toggle(e.target.checked)}/>Wholesale · exclude from regular demand</label>}
- {bill&&!(share>0&&share<=x.amount)?<p role="alert">Check the Supply share.</p>:<Action run={()=>save('op-allocation-'+x.key,{type:'allocation',line:line==='Oil'?'Oil':'Supply',job:line.startsWith('op-order-')?line:'',wholesale:whole,actor,...(bill?{share}:{})})}>Save allocation</Action>}</>;
-}
 export function Management({d,view,division,update}:{d:Source;view:string;division:string;update:(p:Saved[])=>void}){
  const {profile}=useAccount(),[message,notify]=useState(''),[error,warn]=useState(''),lock=useRef(false);
  async function save(id:string,plan:Plan){
@@ -293,7 +230,7 @@ export function Management({d,view,division,update}:{d:Source;view:string;divisi
  }
  d=activeSource(d);
  const props={d,save,admin:profile.role==='admin'};
- return <>{view==='Supply'?<Supply {...props}/>:view==='Targets'?<Targets {...props}/>:view==='Cash'?<Cash {...props}/>:<Portfolio d={d} view={view} division={division}/>}
+ return <>{view==='Targets'?<Targets {...props}/>:view==='Cash'?<Cash {...props}/>:<Portfolio d={d} view={view} division={division}/>}
  {(message||error)&&<p className="biz-msg" role={error?'alert':'status'}>{error||message}</p>}</>;
 }
 export function CreditImpact({summary,division}:{summary:Summary;division:'Oil'|'Supply'|'Company'}){

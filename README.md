@@ -39,13 +39,13 @@ Analytics opens Results, Team, Litres and Credit for management. Profit & Loss o
 ### Management reports and business lines
 Use Analytics → Targets to configure a dated ZIC agreement per supplier. Admins set the exact target, qualifying event, excluded packs, rate windows and optional additional rate. Earlier volume and waiver are for missing invoices only. Sales-based schemes use all eligible ZIC sales by transaction date. Keep prior credit notes separate. The profit bridge estimates benefits on qualifying sold lots only. A supplier confirmation must reconcile to the scheme before its matched amount enters the adjusted view. No scheme or forecast posts cash, inventory, vendor or expense transactions.
 
-Analytics → Supply tags parties as Oil, Supply or Both. Post documents using the existing operational forms, create an order, then assign each posted invoice, purchase, receipt, payment, return and direct expense to that order. Untagged activity defaults to Oil. Use separate invoices for mixed goods and a Supply share for mixed expenses. The order result uses selected dates and FIFO cost. Cash purchases and vendor payments are displayed separately from cost. Company reporting includes each original transaction once. Customer and vendor balances remain shared.
+Open **Supply Business** from the menu to create or edit orders. On a customer or vendor page, admins can set the business tag to Oil, Supply or Both. Reports use the current tag for transactions without a saved allocation. Supply-only parties report under Supply, and Oil or Both report under Oil. Use **Supply Business Expenses** when posting direct Supply expenses. Existing manually allocated transactions retain their division, except expenses deliberately placed in the Supply category. **Analytics → Results → Supply** shows the separate P&L, and Company combines both divisions. Balances use the shared ledger.
 
 Stock uses current priced inventory, last available sale and selected-period non-wholesale demand. The Customers screen shows selected-period contribution alongside current full-ledger exposure. Cash combines cash and bank balances, receivables, inventory and supplier advances less trade liabilities. Its 7/15/30/60-day forecast includes outstanding dated bank maturities plus open planning entries. Mark receipts and payments settled manually and avoid re-entering maturities.
 
 Versioned analyticsPlans records are separate from all financial journals. Admins control agreements and prior claims. Accountants may update operational tags, orders and forecasts. Sales staff cannot read or write planning records. Server versions prevent stale replacements. Unknown permission grants default to deny. Redundant always-false grants were removed from the production rules and their generated isolated equivalents to conserve compiled size. Test the generated rules and verify acceptance by Firebase before publishing Hosting.
 
-The management Team view can override the staff attribution of each sale or recovery under Supply → Allocate posted transactions. Personal activity remains based on staff-recorded documents. Results show a separate, conditional supplier bridge for qualifying sales or sold FIFO lots. Use non-overlapping schemes and keep unconfirmed benefits outside the accounts.
+The management Team view respects previously saved staff attribution overrides. Personal activity remains based on staff-recorded documents. Results show a separate, conditional supplier bridge for qualifying sales or sold FIFO lots. Use non-overlapping schemes and keep unconfirmed benefits outside the accounts.
 
 ### Accountant approvals
 
@@ -61,7 +61,7 @@ For an approved date, DSR opens directly to the shared PDF/image report with its
 
 ### Oil channel reporting
 
-Analytics → Results → Oil opens Combined. Distribution covers retailers and Wholesale covers customer accounts. The transaction's wholesale override takes priority, then the original invoice override on a linked return. Change this in Supply → Allocate posted transactions. Channel figures show approved net sales, net litres and gross profit using FIFO costs and restored return costs. Shared expenses and the supplier credit impact stay at the combined Oil and Company levels. Supply allocations remain separate. The report picker and date button switch views and periods without changing role permissions.
+Analytics → Results → Oil opens Combined. Distribution covers retailers and Wholesale covers customer accounts. The transaction's wholesale override takes priority, then the original invoice override on a linked return. Channel figures show approved net sales, net litres and gross profit using FIFO costs and restored return costs. Shared expenses and the supplier credit impact stay at the combined Oil and Company levels. Supply allocations remain separate. The report picker and date button switch views and periods without changing role permissions.
 
 ### Assets and financial statements
 

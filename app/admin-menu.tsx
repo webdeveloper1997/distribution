@@ -24,6 +24,7 @@ export const ADMIN_SECTIONS=[
  {id:'print-activity',label:'Print Activity',icon:Printer},
  {id:'route-management',label:'Route Management',icon:MapPin},
  {id:'expenses',label:'Expenses',icon:Receipt},
+ {id:'supply-business',label:'Supply Business',icon:Package},
  {id:'profit-loss',label:'Profit & Loss',icon:TrendingUp},
  {id:'vendors',label:'Vendors',icon:Truck},
  {id:'inventory',label:'Inventory',icon:Package},
