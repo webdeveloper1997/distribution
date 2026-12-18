@@ -20,7 +20,7 @@ function base(p:Party,patch:object){
  if('location' in patch&&!('contacts' in patch))return JSON.stringify(['location' in p?p.location:null]);
  return JSON.stringify([p.name,p.phone,retailerContacts(p).map(c=>[c.name,c.phone]),...('location' in patch&&'location' in p?[p.location]:[]),...('area' in patch&&'area' in p?[p.area]:[])]);
 }
-export function contactRequest(actor:{uid:string;name:string},p?:Party,input?:unknown){
+export function contactRequest(actor:{uid:string;name:string},p?:Party,input?:unknown):ContactReview{
  const patch=p?normalized(p,input):null;
  return {uid:actor.uid,author:actor.name,time:serverTimestamp(),kind:p?'edit':'new',body:p&&patch?JSON.stringify({base:base(p,patch),patch}):''};
 }
