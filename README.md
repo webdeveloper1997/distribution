@@ -70,6 +70,7 @@ Only admins can add assets, edit their names and current values, or confirm a sa
 ### Analytics read scope
 
 Expense analytics uses the current category name for historical and new transactions. Renaming a category invalidates saved analytics summaries, while the original expense records retain their recorded names.
+Select a category in Results to expand the approved expenses behind it. The amounts follow the selected period and business division, including split Oil and Supply expenses.
 
 Each dashboard mount, account or role change, and each Apply or Refresh starts a separate in-memory report session. The initial management report reads six collections plus the existing invoice cost batches. Vendor dates cover the selected dates and extend to the earliest start and latest end of saved purchase schemes. Targets also reads all purchases once for arbitrary edits, merging them by document ID. Team loads staff names. Supply, Targets and Cash share vendor details. Cash alone loads cash and bank accounts. Switching views reuses the session. The separate live ledger still supplies historical aging. Use Refresh for a new server snapshot after external changes. No persistent summary cache or extra Firestore writes are required.
 

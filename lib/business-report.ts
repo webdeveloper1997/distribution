@@ -5,7 +5,8 @@ import type {TradeLine} from './stock-trade';
 
 export type CostRow={allocations?:{id:string;pieces:number;productId:string;costPaisa:number}[];entryId:string;revenuePaisa?:number;costPaisa?:number;revenueReversalPaisa?:number;cogsReversalPaisa?:number};
 export type CatalogRow={brandId:string;volumeMl:number|null;name:string;kind:string};
-export type Spend={categoryName:string;amount:number;status:string};
+export type Spend={categoryName:string;amount:number;status:string;id?:string;date?:string;description?:string;createdName?:string};
+type ExpenseDetail=Required<Omit<Spend,'status'>>;
 export type Purchase={kind:string;items?:TradeLine[];vendorId:string};
 export type ReportInput={
  vendorEffect?:number;writeOff?:number;incentives?:number;attribution?:Map<string,string>;entries:Entry[];expenses:Spend[];costs:Map<string,CostRow>;catalog:Map<string,CatalogRow>;
@@ -17,6 +18,7 @@ export function businessReport(data:ReportInput){
  const {entries,expenses,costs,catalog,purchases,customers,staff}=data;
  const total=metrics(),team=new Map<string,Metrics>(),products=new Map<string,Metrics>(),categories=new Map<string,number>();
  const issues:string[]=[],adjustments:Entry[]=[],invoices:Entry[]=[];
+ const expenseDetails:ExpenseDetail[]=[];
  let cost=0,restored=0,spend=0,pending=0,unknown=0,unknownBrand=0;
  function row(map:Map<string,Metrics>,key:string){
   if(!map.has(key))map.set(key,metrics());
@@ -72,11 +74,12 @@ export function businessReport(data:ReportInput){
   if(x.status==='pending')pending++;
   if(x.status!=='approved')continue;
   spend+=x.amount;categories.set(x.categoryName,(categories.get(x.categoryName)||0)+x.amount);
+  expenseDetails.push({id:x.id??'',date:x.date??'',description:x.description??'',createdName:x.createdName??'',categoryName:x.categoryName,amount:x.amount});
  }
  const net=total.sold-total.returned,gross=issues.length?null:net-cost+restored;
  const accountEffect=adjustments.filter(bookedAdjustment).reduce((sum,e)=>sum+e.amount,0);
  const {vendorEffect=0,writeOff=0,incentives=0}=data;
- return {accountEffect,vendorEffect,writeOff,incentives,total,team,products,productNames,categories,issues,adjustments,invoices,cost,restored,spend,pending,unknown,unknownBrand,net,gross,result:gross===null?null:gross-spend+accountEffect+vendorEffect-writeOff+incentives};
+ return {accountEffect,vendorEffect,writeOff,incentives,total,team,products,productNames,categories,expenseDetails,issues,adjustments,invoices,cost,restored,spend,pending,unknown,unknownBrand,net,gross,result:gross===null?null:gross-spend+accountEffect+vendorEffect-writeOff+incentives};
 }
 
 export function personalReport(entries:Entry[],uid:string,month:string,allowed?:Set<string>){

@@ -73,6 +73,10 @@ test('supply orders split expenses without duplicating company cost or sales',()
  assert.equal(divide(d,job).report.result,260);
  assert.equal(divide(d,'Oil').report.result,-60);
  assert.equal(divide(d,'Company').report.result,200);
+ const summary=decodeSummary(encodeSummary(buildSummary(d)),d.history);
+ assert.deepEqual(summary.Supply.expenseDetails.map(e=>e.amount),[40]);
+ assert.deepEqual(summary.Oil.expenseDetails.map(e=>e.amount),[60]);
+ assert.deepEqual(summary.Company.expenseDetails.map(e=>e.amount),[100]);
  assert.equal(incentive(d,scheme).volume,0);
 });
 test('forecast counts bank maturity once and excludes closed plans and unlikely receipts from firm cash',()=>{
@@ -203,6 +207,9 @@ test('saved reports preserve all channel, volume, cost and credit figures withou
  const corrupt=JSON.parse(body);
  corrupt.Oil.net++;
  assert.throws(()=>decodeSummary(JSON.stringify(corrupt),d.history));
+ const expenseMismatch=JSON.parse(body);
+ expenseMismatch.Oil.expenseDetails[0].amount++;
+ assert.throws(()=>decodeSummary(JSON.stringify(expenseMismatch),d.history),/reconciliation/);
 });
 test('pending differences stay separate and archived accounts leave company reports',()=>{
  const d=fixture();

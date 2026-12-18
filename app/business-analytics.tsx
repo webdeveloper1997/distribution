@@ -1,6 +1,6 @@
 'use client';
 import {useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
-import {BarChart3,RefreshCw,CalendarDays,ChevronDown,UserRound} from 'lucide-react';
+import {BarChart3,RefreshCw,CalendarDays,ChevronDown,ReceiptText,UserRound} from 'lucide-react';
 import {addDays,today,daysBetween,type Entry,type Retailer} from '@/lib/ledger';
 import {hasAdminPermissions} from '@/lib/account-access';
 import {canonicalRetailerId} from '@/lib/retailer-merge';
@@ -37,6 +37,34 @@ function Comparison({reports,select}:{reports:Channels;select:(c:Channel)=>void}
  <p>Net sales after returns. Select a channel for its invoices and costs.</p></article>;
 }
 const amountFormat=new Intl.NumberFormat('en-PK',{minimumFractionDigits:2,maximumFractionDigits:2});
+const expenseDateFormat=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
+const expenseAmount=(amount:number)=>'Rs. '+amountFormat.format(amount/100);
+function expenseDate(value:string){
+ const date=Date.parse(value+'T12:00:00Z');
+ return Number.isFinite(date)?expenseDateFormat.format(date):value;
+}
+function ExpenseCategories({report}:{report:Report}){
+ const categories=[...report.categories].sort((a,b)=>b[1]-a[1]);
+ const max=categories[0]?.[1]||1;
+ return <article className="expense-breakdown">
+ <header><span className="expense-breakdown-icon"><ReceiptText size={20} aria-hidden="true"/></span>
+ <div><h3>Expenses by category</h3><p>Approved expenses · {expenseAmount(report.spend)}</p></div></header>
+ {!categories.length&&<p>No approved expenses in this period.</p>}
+ {categories.map(([name,total])=>{
+  const rows=report.expenseDetails.filter(row=>row.categoryName===name).sort((a,b)=>b.date.localeCompare(a.date)||a.id.localeCompare(b.id));
+  return <details key={name} name="expense-category">
+   <summary><span className="expense-category-heading"><strong>{name}</strong><small>{rows.length} {rows.length===1?'expense':'expenses'}</small></span>
+    <b>{expenseAmount(total)}</b><ChevronDown className="expense-category-chevron" size={17} aria-hidden="true"/>
+    <span className="expense-category-track" aria-hidden="true"><i style={{width:total*100/max+'%'}}/></span>
+   </summary>
+   <ul>{rows.map((row,index)=><li key={row.id||index}>
+    <div><strong>{row.description||'Expense'}</strong><small>{[expenseDate(row.date),row.createdName].filter(Boolean).join(' · ')}</small></div>
+    <b>{expenseAmount(row.amount)}</b>
+   </li>)}</ul>
+  </details>;
+ })}
+ </article>;
+}
 function Statement({r,split}:{r:Report;split:boolean}){
  function line(label:string,value:number|null,style=''){
   const loss=value!==null&&value<0;
@@ -73,7 +101,7 @@ function Results({r,view,channel='Combined',children}:{r:Report;view:string;chan
  <details><summary>Invoices and returns ({r.invoices.length})</summary>{r.invoices.map(e=><div className="biz-line" key={e.id}><span>{e.date} · {e.number||e.type}</span><b>{rs(e.type==='sale-return'?-e.amount:e.amount)}</b></div>)}</details>
  {adjustments.length>0&&<details><summary>Receivable adjustments ({adjustments.length})</summary>{adjustments.map(e=><div className="biz-line" key={e.id}><span>{e.date} · {e.note}</span><b>{rs(e.amount)}</b></div>)}</details>}
  </article>
- {!split&&<Bars title="Expenses by category" rows={[...r.categories].sort((a,b)=>b[1]-a[1])}/>}</>}
+ {!split&&<ExpenseCategories report={r}/>}</>}
  {view==='Team'&&<>
  <div className="biz-hero"><small>Approved recoveries</small><strong>{rs(t.received)}</strong><span>Excludes offsets and handovers</span></div>
  <Bars title="Sales before returns" rows={team.filter(([,m])=>m.sold).map(([n,m])=>[n,m.sold])}/>

@@ -28,7 +28,7 @@ async function fingerprint(db:Firestore,from:string,to:string,history:Entry[],di
  const entries=history.map(e=>[e.id,e.pnl,e.status,e.type,e.date,e.retailerId,e.amount,e.itemsJson,e.returnInfo,e.createdBy,e.createdName,e.submittedBy]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])));
  const customers=[...directory.values()].filter(r=>r.accountType==='customer').map(r=>r.id).sort();
  const archived=[...directory.values()].filter(r=>r.deletedAt||r.mergedInto).map(r=>[r.id,!!r.deletedAt,r.mergedInto]).sort();
- return digest(JSON.stringify([3,archived,from,to,checks,staff.map(s=>[s.id,s.data().name]),entries,customers]));
+ return digest(JSON.stringify([4,archived,from,to,checks,staff.map(s=>[s.id,s.data().name]),entries,customers]));
 }
 type Options={from:string;to:string;history:Entry[];directory:Map<string,Retailer>;uid:string;admin:boolean;force?:boolean};
 export async function loadSummary(db:Firestore,o:Options):Promise<{summary:Summary;mode:'stored'|'rebuilt'|'direct'}>{

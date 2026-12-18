@@ -136,3 +136,23 @@
 .biz .pl-sheet p{margin-top:13px;font-size:12px}
 .biz .pl-card summary{font-size:13px;color:#36594e}
 .biz .summary-time{font-size:12px;line-height:1.4;margin:0;color:#47665b;text-align:right}
+.expense-breakdown>header{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+.expense-breakdown>header h3{margin:0}
+.expense-breakdown>header p{margin:3px 0 0}
+.expense-breakdown-icon{display:grid;place-items:center;width:42px;height:42px;flex:none;border-radius:13px;background:#e7f4ee;color:#096451}
+.biz .expense-breakdown details{margin:8px 0 0;padding:0;border:1px solid #e0e9e4;border-radius:13px;background:#fbfdfa}
+.biz .expense-breakdown summary{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:8px 10px;list-style:none;padding:12px;border-radius:12px;color:#173c32}
+.expense-breakdown summary::-webkit-details-marker{display:none}
+.expense-category-heading,.expense-breakdown li div{display:grid;min-width:0;gap:3px;overflow-wrap:anywhere}
+.expense-breakdown small{font-weight:500;color:#52655e;font-size:12px}
+.expense-breakdown b{font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.expense-category-chevron{color:#477566}
+.expense-breakdown details[open] summary{background:#edf7f1}
+.expense-breakdown details[open] .expense-category-chevron{transform:rotate(180deg)}
+.expense-category-track,.expense-category-track i{display:block;height:4px;border-radius:8px}
+.expense-category-track{background:#ddebe4;grid-column:1/-1}
+.expense-category-track i{background:#27816a}
+.expense-breakdown ul{list-style:none;margin:0;padding:0 12px}
+.expense-breakdown li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:10px;padding:11px 0;font-size:13px}
+.expense-breakdown li+li{border-top:1px solid #e5ede8}
+.expense-breakdown li strong{font-weight:600;white-space:pre-wrap}
