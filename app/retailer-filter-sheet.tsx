@@ -2,13 +2,13 @@
 import {useMemo,useRef,useState,type ReactNode} from 'react';
 import {CalendarClock,Check,MapPin,SlidersHorizontal,X} from 'lucide-react';
 import {filterAreaNames,NO_AREA,NO_ROUTE,type RouteCatalog} from '@/lib/route-management';
-import {MAX_INACTIVE_MONTHS,type EntryTypeFilter,type VerificationFilter} from '@/lib/retailer-filters';
+import {MAX_INACTIVE_MONTHS,type CoordinatesFilter,type EntryTypeFilter,type VerificationFilter} from '@/lib/retailer-filters';
 import type {RetailerTag} from '@/lib/retailer-tags';
 import {useKeyboardViewport} from '@/lib/use-keyboard-viewport';
 import {useTagDialog} from './tag-chooser';
 
-export type RetailerFilterValues={months:string;route:string;area:string;min:string;age:string;entryType:EntryTypeFilter;verification:VerificationFilter;sort:string;tags:string[];showDeleted:boolean};
-export const defaultRetailerFilters:RetailerFilterValues={months:'',route:'',area:'',min:'',age:'0',entryType:'',verification:'',sort:'balance',tags:[],showDeleted:false};
+export type RetailerFilterValues={months:string;route:string;area:string;coordinates:CoordinatesFilter;min:string;age:string;entryType:EntryTypeFilter;verification:VerificationFilter;sort:string;tags:string[];showDeleted:boolean};
+export const defaultRetailerFilters:RetailerFilterValues={months:'',route:'',area:'',coordinates:'',min:'',age:'0',entryType:'',verification:'',sort:'balance',tags:[],showDeleted:false};
 
 export default function RetailerFilterSheet({initial,catalog,usedAreas,tags,tagsLoaded,tagsError,onRetryTags,deletedSummary,entryOptions,onClose,onApply}:{
  initial:RetailerFilterValues;catalog:RouteCatalog;usedAreas:string[];tags:RetailerTag[];tagsLoaded:boolean;tagsError:string;onRetryTags:()=>void;deletedSummary:string;entryOptions:ReactNode;onClose:()=>void;onApply:(value:RetailerFilterValues)=>void;
@@ -35,6 +35,9 @@ export default function RetailerFilterSheet({initial,catalog,usedAreas,tags,tags
      <div className="retailer-filter-grid">
       <label>Route<select aria-label="Filter retailers by route" value={draft.route} onChange={event=>setDraft(current=>({...current,route:event.target.value,area:''}))}><option value="">All routes</option><option value={NO_ROUTE}>No route assigned</option>{routes.map(route=><option key={route.id} value={route.id}>{route.name}</option>)}</select></label>
       <label>Area<select aria-label="Filter retailers by area" value={draft.area} onChange={event=>set('area',event.target.value)}><option value="">All areas</option>{(!draft.route||draft.route===NO_ROUTE)&&<option value={NO_AREA}>No area assigned</option>}{areas.map(area=><option key={area} value={area}>{area}</option>)}</select></label>
+      <label>GPS coordinates<select value={draft.coordinates} onChange={event=>set('coordinates',event.target.value as CoordinatesFilter)}>
+       <option value="">All retailers</option><option value="added">Coordinates added</option><option value="missing">Coordinates missing</option>
+      </select></label>
      </div>
      <h3>Account and balance</h3>
      <div className="retailer-filter-grid">

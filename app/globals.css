@@ -313,3 +313,8 @@
 .cash-handover-split div{background:#f3f7f3;padding:10px;border-radius:10px}
 .cash-handover-split dt{font-size:.75rem;color:var(--muted)}
 .cash-handover-split dd{margin:3px 0 0;font-weight:700;overflow-wrap:anywhere}
+
+.retailer-card.missing-coordinates{background:#fff1f0;border-color:#edc7c2}
+.retailer-card.missing-coordinates:hover{border-color:#d99d95}
+.retailer-coordinate-status{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;margin:0 14px 4px;color:#903c32;font-size:.75rem}
+.retailer-coordinate-status .text-button{color:inherit;font-weight:700;padding:4px 0;min-height:32px}

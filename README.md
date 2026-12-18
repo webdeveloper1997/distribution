@@ -116,3 +116,5 @@ The Test view picker displays the real role equivalents by name. These are previ
 In the test workspace, the Tajammul and Imran previews can receive handovers addressed to their seeded counterparts. The special recipient mapping is confined to the isolated test run.
 
 My wallet previews pending incoming cash and wallet portions in red. Only accepted wallet amounts appear in the company transfer selector. The app-generated deposit record ID is separate from the receiving provider’s transaction reference, which prevents repeated credits for one payment.
+
+Retailer cards are light red while their saved location lacks a valid latitude and longitude. Use Retailer filters → Location → GPS coordinates to find shops with or without coordinates. Pending staff coordinate changes remain marked until admin approval.

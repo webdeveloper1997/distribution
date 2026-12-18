@@ -24,3 +24,18 @@ test('last transaction includes pending financial activity and merged source acc
  assert.equal(lastRetailerTransaction(entries,'2026-12-14'),'2026-10-14');
  assert.equal(lastRetailerTransaction([], '2026-12-14'),'');
 });
+
+import {hasRetailerCoordinates,matchesRetailerCoordinates} from '../lib/retailer-filters';
+test('GPS filter distinguishes coordinate pairs from addresses and rejects out-of-range locations',()=>{
+ for(const value of ['33.6938, 73.0652',' -90, +180 ','0,0','+33.1, -.5']){
+  assert.equal(hasRetailerCoordinates(value),true);
+  assert.equal(matchesRetailerCoordinates(value,'added'),true);
+  assert.equal(matchesRetailerCoordinates(value,'missing'),false);
+ }
+ for(const value of [undefined,'','Main Road Islamabad','33.69','90.01, 73','33, -181','33.7, 73.1, 8']){
+  assert.equal(hasRetailerCoordinates(value),false);
+  assert.equal(matchesRetailerCoordinates(value,'added'),false);
+  assert.equal(matchesRetailerCoordinates(value,'missing'),true);
+  assert.equal(matchesRetailerCoordinates(value,''),true);
+ }
+});
