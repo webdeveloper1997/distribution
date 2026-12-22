@@ -15,6 +15,15 @@ export function useDSRCashCards(enabled:boolean){
  const [rows,setRows]=useState<DSRCashRequest[]>([]),[ready,setReady]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [selected,setSelected]=useState<{row:DSRCashRequest;approve:boolean}|null>(null),[busy,setBusy]=useState(false),[attempt,setAttempt]=useState(0);
  const saving=useRef(false);
+ const [available,setAvailable]=useState<Record<string,number>>({});
+ useEffect(()=>{
+  setAvailable({});
+  if(!enabled)return;
+  return onSnapshot(collection(db,'staffCashAccounts'),{includeMetadataChanges:true},snapshot=>{
+   if(snapshot.metadata.fromCache||snapshot.metadata.hasPendingWrites){setAvailable({});return;}
+   setAvailable(Object.fromEntries(snapshot.docs.map(d=>[d.id,Math.max(0,(d.data().balance??0)-(d.data().handoverReserved??0))])));
+  },()=>setAvailable({}));
+ },[scope,enabled,attempt]);
  useEffect(()=>{
   setRows([]);setReady(false);setError('');
   if(!enabled)return;
@@ -33,7 +42,7 @@ export function useDSRCashCards(enabled:boolean){
   }catch(reason){setError((reason as Error).message);}
   finally{saving.current=false;setBusy(false);}
  }
- const cards=rows.map(row=>{
+ const cards=rows.filter(row=>row.status==='received'||(available[row.staffId]??0)>=row.amount).map(row=>{
   const received=row.status==='received';
   return {id:'dsr-'+row.id,date:row.date,time:row.approvedAt,card:<CashHandoverCard name={row.staffName} amount={row.amount}
    context={row.date+' · Cash handover'} tone={received?'received':'pending'}
