@@ -4,6 +4,21 @@ import {dsrStaffCash,assertDSRCashAmount} from '../lib/dsr-staff-cash';
 import type {Entry} from '../lib/ledger';
 import type {StaffTransfer} from '../lib/staff-transfers';
 import type {Handover,Expense} from '../lib/expenses';
+import {cashRequestsMatch,type SettlementReport} from '../lib/settlement';
+test('late acceptance puts recipient cash on the acceptance day and invalidates an older cash request',()=>{
+ const late={id:'late',date:'2026-12-20',senderId:'h',recipientId:'t',recipientKind:'staff',status:'received',amount:850000,receivedAt:'2026-12-22T07:19:22.003Z'} as StaffTransfer;
+ assert.equal(dsrStaffCash('2026-12-20',[],[],[],[late]).find(r=>r.id==='h')!.outgoing,850000);
+ assert.ok(!dsrStaffCash('2026-12-20',[],[],[],[late]).some(r=>r.id==='t'));
+ const entries=[{id:'cash',date:'2026-12-22',createdBy:'t',amount:10340000,type:'recovery',cashCustody:'staff',paymentAccount:'cash',status:'approved'}] as Entry[];
+ assert.equal(dsrStaffCash('2026-12-22',entries,[],[],[late]).find(r=>r.id==='t')!.remaining,11190000);
+ const report:SettlementReport={date:'2026-12-22',version:1,cashRequests:{'2026-12-22-1-t':10340000},entryVersions:{},expenseVersions:{},handoverIds:[],approvedBy:'admin',approvedName:'Admin',approvedAt:''};
+ assert.equal(cashRequestsMatch(report,entries,[],[],[late]),false);
+ const corrected={...report,cashRequests:{'2026-12-22-1-t':11190000}};
+ assert.equal(cashRequestsMatch(corrected,entries,[],[],[late]),true);
+ const paid={id:'receipt',date:'2026-12-22',staffId:'t',amount:11190000,dsrRequestId:'2026-12-22-1-t'} as Handover;
+ assert.equal(cashRequestsMatch(corrected,entries,[],[paid],[late]),true);
+ assert.equal(dsrStaffCash('2026-12-22',entries,[],[paid],[late]).find(r=>r.id==='t')!.remaining,0);
+});
 const date='2026-12-13',receipt={id:'r',date,createdBy:'h',amount:1850000,type:'recovery',cashCustody:'staff',paymentAccount:'cash',status:'pending'} as Entry;
 const transfer={id:'t',date,senderId:'h',senderName:'Hassan',recipientId:'t',recipientName:'Tajammul',recipientKind:'staff',status:'received',amount:1850000} as StaffTransfer;
 test('a confirmed handover clears the sender DSR and creates a recipient obligation without company cash',()=>{

@@ -9,7 +9,7 @@ import {money,today,type Entry,type Retailer} from '@/lib/ledger';
 import {cashAccountName} from '@/lib/cash-accounts';
 import {cashToVerify} from '@/lib/dsr-cash-requests';
 import {dsrStaffCash} from '@/lib/dsr-staff-cash';
-import {onlineDSRReceipts,retailerDSREntries,settlementEntries,settlementTotals,reportMatches,type SettlementReport} from '@/lib/settlement';
+import {onlineDSRReceipts,retailerDSREntries,settlementEntries,settlementTotals,reportMatches,cashRequestsMatch,type SettlementReport} from '@/lib/settlement';
 import {approveEntries,approveDay,freshBalanceContext} from '@/lib/settlement-writes';
 import {reviewEntry} from '@/lib/review-entry';
 import {canonicalRetailerId} from '@/lib/retailer-merge';
@@ -39,7 +39,7 @@ export default function DSRSettlementWizard({entries,directory,ready,ledgerLoade
  const [walletDeposit,setWalletDeposit]=useState<StaffTransfer|null>(null);
  const [onlineAccount,setOnlineAccount]=useState<string|null>(null);
  const {profile,scope,offline}=useAccount(),[date,setDate]=useState(initialDate??today()),[step,setStep]=useState<Step>('date'),data=useExpenses(scope,profile.uid,profile.role,date,true),staff=useStaffDirectory(scope),[report,setReport]=useState<SettlementReport|null>(null),[busy,setBusy]=useState(''),[error,setError]=useState(''),[awaitingReport,setAwaitingReport]=useState(false),[entryIndex,setEntryIndex]=useState(0),[confirmation,setConfirmation]=useState<null|{title:string;message:string;action:()=>Promise<void>;next?:Step;bank?:boolean}>(null),inFlight=useRef(false);
- const dayEntries=settlementEntries(retailerDSREntries(entries,directory),date),totals=settlementTotals(dayEntries,data.expenses),connected=ready&&data.ready&&!offline,snapshotMatched=ledgerLoaded&&data.loaded&&report?.date===date&&reportMatches(report,dayEntries,data.expenses,data.handovers),pending=dayEntries.filter(e=>e.status==='pending'),pendingExpenses=data.expenses.filter(e=>e.status==='pending'),pendingOnline=pending.filter(e=>['recovery','cash-sale'].includes(e.type)&&e.paymentAccount&&e.paymentAccount!=='cash');
+ const dayEntries=settlementEntries(retailerDSREntries(entries,directory),date),totals=settlementTotals(dayEntries,data.expenses),connected=ready&&data.ready&&!offline,snapshotMatched=ledgerLoaded&&data.loaded&&report?.date===date&&(reportMatches(report,dayEntries,data.expenses,data.handovers)&&cashRequestsMatch(report,dayEntries,data.expenses,data.handovers,data.transfers)),pending=dayEntries.filter(e=>e.status==='pending'),pendingExpenses=data.expenses.filter(e=>e.status==='pending'),pendingOnline=pending.filter(e=>['recovery','cash-sale'].includes(e.type)&&e.paymentAccount&&e.paymentAccount!=='cash');
  const closure=useDSRDayClose(scope,date,true),closed=closure.item;
  const changedSinceClose=!!closed&&connected&&dayCloseSignature(date,closed.staffId,dayEntries,data.expenses)!==closed.signature;
  const cashStates=dsrStaffCash(date,dayEntries,data.expenses,data.handovers,data.transfers),cashRows=cashToVerify(cashStates),cashTotal=cashRows.reduce((sum,row)=>sum+row.amount,0);

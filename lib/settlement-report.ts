@@ -6,7 +6,7 @@ import {canonicalRetailerId} from './retailer-merge';
 import {entryAuthor,type StaffMember} from './staff-directory';
 import {cashAccountName,isReceipt} from './cash-accounts';
 import {isStaffCash} from './staff-cash-effects';
-import {retailerDSREntries,reportMatches,settlementEntries,settlementTotals,type SettlementReport} from './settlement';
+import {retailerDSREntries,reportMatches,cashRequestsMatch,settlementEntries,settlementTotals,type SettlementReport} from './settlement';
 import {dsrExpenses,type Expense,type Handover} from './expenses';
 export type ReportRecord={id:string;reference:string;kind:string;author:string;amount:number;discount:number;payment:string;goods:string[];note:string};
 export type ReportAccount={id:string;name:string;customer:boolean;opening:number;balance:number;credit:number;cashSales:number;recoveries:number;cash:number;online:number;records:ReportRecord[]};
@@ -24,7 +24,7 @@ export function makeDailyReport(report:SettlementReport,entries:Entry[],director
  if(entries.some(e=>e.date===report.date&&(!directory.has(e.retailerId)||!directory.has(canonicalRetailerId(e.retailerId,directory)))))throw Error('An account is missing. Wait for the complete ledger to sync.');
  expenses=dsrExpenses(expenses);
  const day=settlementEntries(retailerDSREntries(entries,directory),report.date);
- if(!reportMatches(report,day,expenses,handovers)||day.some(e=>e.status==='pending')||expenses.some(e=>e.status==='pending')||expenses.some(e=>e.date!==report.date)||handovers.some(h=>h.date!==report.date))throw Error('This DSR changed. Review and approve it again before sharing.');
+ if((!reportMatches(report,day,expenses,handovers)||!cashRequestsMatch(report,day,expenses,handovers,transfers))||day.some(e=>e.status==='pending')||expenses.some(e=>e.status==='pending')||expenses.some(e=>e.date!==report.date)||handovers.some(h=>h.date!==report.date))throw Error('This DSR changed. Review and approve it again before sharing.');
  const groups=new Map<string,ReportAccount>(),history=entries.filter(e=>e.date<=report.date),before=entries.filter(e=>e.date<report.date);
  for(const entry of day.filter(e=>e.status!=='cancelled')){
   if(entry.itemsInvalid)throw Error('Correct invalid product details before exporting the DSR.');

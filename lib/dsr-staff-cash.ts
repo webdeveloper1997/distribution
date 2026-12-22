@@ -2,6 +2,7 @@ import {isLegacyStaffCash,isStaffCash} from './staff-cash-effects';
 import {dsrExpenses,type Expense,type Handover} from './expenses';
 import {money,type Entry} from './ledger';
 import type {StaffTransfer} from './staff-transfers';
+import {handoverDate} from './handover-order';
 export type DSRCashState={id:string;collected:number;incoming:number;outgoing:number;expenses:number;received:number;remaining:number;needsHandover:boolean;transfers:StaffTransfer[]};
 // Business-date reconciliation, independent of today's all-date wallet. A staff
 // transfer changes custody; only a company receipt counts as Cash in hand.
@@ -11,10 +12,11 @@ export function dsrStaffCash(date:string,entries:Entry[],expenses:Expense[],hand
  for(const entry of entries)if(entry.date===date&&entry.status!=='cancelled'&&(isStaffCash(entry)||isLegacyStaffCash(entry))&&entry.createdBy)person(entry.createdBy).collected+=entry.amount;
  for(const expense of dsrExpenses(expenses))if(expense.date===date&&expense.status!=='cancelled'&&expense.account==='staff')person(expense.staffId).expenses+=expense.amount;
  for(const handover of handovers)if(handover.date===date)person(handover.staffId).received+=handover.amount;
- for(const transfer of transfers)if(transfer.date===date&&transfer.status==='received'){
-  const sender=person(transfer.senderId);sender.transfers.push(transfer);
+ for(const transfer of transfers)if(transfer.status==='received'){
+  const acceptanceDate=handoverDate(transfer.receivedAt)||transfer.date;
+  if(transfer.date===date){const sender=person(transfer.senderId);sender.transfers.push(transfer);if(transfer.recipientKind==='staff')sender.outgoing+=transfer.amount;}
   // Imran's company receipts already have a matching cashHandovers posting.
-  if(transfer.recipientKind==='staff'){sender.outgoing+=transfer.amount;const recipient=person(transfer.recipientId);recipient.incoming+=transfer.amount-(transfer.walletAmount??0);recipient.transfers.push(transfer);}
+  if(transfer.recipientKind==='staff'&&acceptanceDate===date){const recipient=person(transfer.recipientId);recipient.incoming+=transfer.amount-(transfer.walletAmount??0);recipient.transfers.push(transfer);}
  }
  for(const row of result.values()){
   row.remaining=row.collected+row.incoming-row.outgoing-row.expenses-row.received;

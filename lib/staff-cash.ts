@@ -19,7 +19,7 @@ export async function receiveDSRStaffCash(db:Firestore,uid:string,input:Handover
   getDocsFromServer(query(collection(db,'entries'),where('date','==',input.date),where('createdBy','==',input.staffId))),
   getDocsFromServer(query(collection(db,'expenses'),where('date','==',input.date),where('staffId','==',input.staffId),where('account','==','staff'),where('origin','==','dsr'))),
   getDocsFromServer(query(collection(db,'cashHandovers'),where('date','==',input.date),where('staffId','==',input.staffId))),
-  getDocsFromServer(query(collection(db,'staffCashTransfers'),where('date','==',input.date)))
+  getDocsFromServer(dsrTransferQuery(db,input.date))
  ]);
  if(wallet.metadata.hasPendingWrites||[entries,expenses,handovers,transfers].some(snapshot=>snapshot.metadata.hasPendingWrites))throw Error('Wait for queued changes to sync before receiving DSR cash.');
  const dayEntries=entries.docs.map(d=>decodeEntry(d.data(),d.id)),dayExpenses=expenses.docs.map(d=>({...d.data(),id:d.id}) as Expense);
@@ -45,3 +45,4 @@ async function writeStaffCash(db:Firestore,uid:string,input:HandoverInput,day?:D
   for(const [account,amount] of [[staffRef,-input.amount],[cashRef,input.amount]] as const)tx.set(account,{balance:increment(amount),pending:increment(0),operationKind:'handover',operationId:input.id,updatedBy:uid,updatedAt:serverTimestamp()},{merge:true});const {id:_,...data}=input;tx.set(ref,{...data,...(request?{dsrRequestId:request.id}:{}),note:receiptNote,createdBy:uid,createdAt:serverTimestamp()});tx.set(doc(db,'cashMovements','handover-'+input.id),{kind:'staff-handover',account:'cash',amount:input.amount,note:input.staffName+(receiptNote?' · '+receiptNote:''),date:input.date,createdBy:uid,createdAt:serverTimestamp(),handoverId:input.id});
  });
 }
+import {dsrTransferQuery} from './dsr-transfer-query';

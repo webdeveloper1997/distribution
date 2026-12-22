@@ -33,10 +33,11 @@ export async function publishApprovedDay(db:Firestore,uid:string,date:string,his
   getDocsFromServer(query(collection(db,'entries'),where('date','==',date))),
   getDocsFromServer(query(collection(db,'expenses'),where('date','==',date),where('origin','==','dsr'))),
   getDocsFromServer(query(collection(db,'cashHandovers'),where('date','==',date))),
-  getDocsFromServer(query(collection(db,'staffCashTransfers'),where('date','==',date)))
+  getDocsFromServer(dsrTransferQuery(db,date))
  ]);
  if(!approval.exists())throw Error('Approve this DSR before sharing.');
  const entries=[...history.filter(e=>e.date!==date),...day.docs.map(d=>decodeEntry(d.data(),d.id))];
  const model=makeDailyReport(approval.data() as SettlementReport,entries,directory,expenses.docs.map(d=>({...d.data(),id:d.id}) as Expense),handovers.docs.map(d=>({...d.data(),id:d.id}) as Handover),staff,transfers.docs.map(d=>({...d.data(),id:d.id}) as StaffTransfer));
  await publishDSR(db,uid,model);
 }
+import {dsrTransferQuery} from './dsr-transfer-query';

@@ -3,6 +3,16 @@ import {isStaffCash,isLegacyStaffCash} from './staff-cash-effects';
 import type {Entry,Retailer} from './ledger';
 import {canonicalRetailerId} from './retailer-merge';
 import {dsrExpenses,type Expense,type Handover} from './expenses';
+import {dsrStaffCash} from './dsr-staff-cash';
+import type {StaffTransfer} from './staff-transfers';
+export function cashRequestsMatch(report:SettlementReport|null,entries:Entry[],expenses:Expense[],handovers:Handover[],transfers:StaffTransfer[]){
+ if(!report?.cashRequests)return true;
+ const expected=new Map(dsrStaffCash(report.date,entries,expenses,handovers,transfers).map(row=>[row.id,Math.max(0,row.remaining)]));
+ for(const receipt of handovers)if(receipt.dsrRequestId&&report.cashRequests[receipt.dsrRequestId]===receipt.amount)expected.set(receipt.staffId,(expected.get(receipt.staffId)??0)+receipt.amount);
+ const recorded=new Map<string,number>();
+ for(const [id,amount] of Object.entries(report.cashRequests)){const uid=id.slice((report.date+'-'+report.version+'-').length);recorded.set(uid,(recorded.get(uid)??0)+amount);}
+ return [...new Set([...expected.keys(),...recorded.keys()])].every(uid=>(expected.get(uid)??0)===(recorded.get(uid)??0));
+}
 export type SettlementReport={date:string;entryVersions:Record<string,string>;expenseVersions:Record<string,string>;handoverIds:string[];cashRequests?:Record<string,number>;approvedBy:string;approvedName:string;approvedAt:unknown;version:number};
 export function entryContent(e:Entry){return JSON.stringify([e.id,e.retailerId,e.type,e.amount,e.date,e.createdBy,e.createdName,e.createdAt,e.updatedAt,e.paymentAccount,e.cashCustody,e.discountPaisa,e.items,e.note,e.previousNote,e.baseNotes,...(e.type==='sale-return'?[e.returnInfo]:[])]);}
 // Compact change stamps are display metadata; financial approval always compares

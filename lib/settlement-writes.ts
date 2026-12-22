@@ -41,7 +41,7 @@ export async function approveDay(db:Firestore,profile:AccountProfile,date:string
  await assertRetailerDSREntries(db,entries);
  if(entries.length>500||expenses.length>500||handovers.length>500)throw Error('This report exceeds the supported daily size.');
  if(entries.some(e=>e.status==='pending'&&e.paymentAccount&&e.paymentAccount!=='cash'&&(e.type==='cash-sale'||e.type==='recovery')))throw Error('Confirm each online account separately first.');
- const transfers=await getDocsFromServer(query(collection(db,'staffCashTransfers'),where('date','==',date)));
+ const transfers=await getDocsFromServer(dsrTransferQuery(db,date));
  const cashStates=dsrStaffCash(date,entries,expenses,handovers,transfers.docs.map(d=>({...d.data(),id:d.id}) as StaffTransfer));
  if(verifiedCash){
   const expected=cashToVerify(cashStates);
@@ -57,7 +57,7 @@ export async function approveDay(db:Firestore,profile:AccountProfile,date:string
  if(verifiedCash){
   const latest=await Promise.all([
    getDocsFromServer(query(collection(db,'cashHandovers'),where('date','==',date))),
-   getDocsFromServer(query(collection(db,'staffCashTransfers'),where('date','==',date)))
+   getDocsFromServer(dsrTransferQuery(db,date))
   ]);
   const receipts=latest[0].docs.map(d=>({...d.data(),id:d.id}) as Handover);
   const transferRows=latest[1].docs.map(d=>({...d.data(),id:d.id}) as StaffTransfer);
@@ -86,3 +86,4 @@ export async function approveDay(db:Firestore,profile:AccountProfile,date:string
   for(const {id,...row} of requests)tx.set(doc(db,'dsrCashRequests',id),{...row,date,reportVersion:version,status:'pending',approvedBy:profile.uid,approvedName,approvedAt});
  });
 }
+import {dsrTransferQuery} from './dsr-transfer-query';

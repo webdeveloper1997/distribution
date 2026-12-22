@@ -13,7 +13,7 @@ function snapshotDoc(row:Row,ref:Ref){return {id:row.id,ref:{name:ref.name,id:ro
 function compare(a:Row,b:Row,orders:any[]){for(const order of orders){const av=order.field==='__name__'?a.id:a[order.field],bv=order.field==='__name__'?b.id:b[order.field];const result=av<bv?-1:av>bv?1:0;if(result)return result*(order.direction==='desc'?-1:1);}return 0;}
 function result(ref:Ref,fromCache=false):any{
  if(ref.id){const row=rows(ref.name).find(r=>r.id===ref.id);return row?snapshotDoc(row,ref):{id:ref.id,exists:()=>false,data:()=>undefined,metadata:{fromCache,hasPendingWrites:state.pending}};}
- const constraints=ref.constraints||[];let found=rows(ref.name).filter(row=>constraints.filter(c=>c.kind==='where'||c.kind==='or').every(function matches(c:any):boolean{return c.kind==='or'?c.filters.some(matches):c.operator==='>='?row[c.field]>=c.value:c.operator==='<='?row[c.field]<=c.value:c.operator==='=='?(c.field==='__name__'?row.id:row[c.field])===c.value:c.operator==='in'?c.value.includes(c.field==='__name__'?row.id:row[c.field]):c.operator==='array-contains'?(row[c.field]||[]).includes(c.value):c.operator==='array-contains-any'?(row[c.field]||[]).some((value:unknown)=>c.value.includes(value)):false;}));
+ const constraints=ref.constraints||[];let found=rows(ref.name).filter(row=>constraints.filter(c=>c.kind==='where'||c.kind==='or'||c.kind==='and').every(function matches(c:any):boolean{return c.kind==='or'?c.filters.some(matches):c.kind==='and'?c.filters.every(matches):c.operator==='<'?row[c.field]<c.value:c.operator==='>='?row[c.field]>=c.value:c.operator==='<='?row[c.field]<=c.value:c.operator==='=='?(c.field==='__name__'?row.id:row[c.field])===c.value:c.operator==='in'?c.value.includes(c.field==='__name__'?row.id:row[c.field]):c.operator==='array-contains'?(row[c.field]||[]).includes(c.value):c.operator==='array-contains-any'?(row[c.field]||[]).some((value:unknown)=>c.value.includes(value)):false;}));
  const orders=constraints.filter(c=>c.kind==='order');if(!orders.some(c=>c.field==='__name__'))orders.push({field:'__name__',direction:orders.at(-1)?.direction||'asc'});
  found=found.filter(row=>orders.every(c=>c.field==='__name__'||row[c.field]!==undefined)).sort((a,b)=>compare(a,b,orders));
  const cursor=constraints.find(c=>c.kind==='cursor');if(cursor){const row={...cursor.value.data(),id:cursor.value.id};found=found.filter(r=>compare(r,row,orders)>0);}
@@ -26,6 +26,7 @@ export const documentId=()=>'__name__';
 export const orderBy=(field:string,direction='asc')=>({kind:'order',field,direction});
 export const where=(field:string,operator:string,value:unknown)=>({kind:'where',field,operator,value});
 export const or=(...filters:any[])=>({kind:'or',filters});
+export const and=(...filters:any[])=>({kind:'and',filters});
 export const limit=(value:number)=>({kind:'limit',value});
 export const startAfter=(value:any)=>({kind:'cursor',value});
 export const query=(ref:Ref,...constraints:any[]):Ref=>({...ref,constraints});
