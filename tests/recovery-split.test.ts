@@ -7,6 +7,9 @@ import {transactionDocument} from '../lib/printing/receipt-builder';
 import {DEFAULT_PRINTER} from '../lib/printing/config';
 import {settlementTotals,onlineDSRReceipts} from '../lib/settlement';
 import {visitPair,visitRecoveryId,validateVisit} from '../lib/retailer-visit';
+test('new EasyPaisa account accepts the online portion of a mixed recovery',()=>{
+ assert.deepEqual(splitAmounts(500000,{enabled:true,cashAmount:'2000',onlineAccount:'col-abdul-waheed-easypaisa'}),{cash:200000,online:300000,account:'col-abdul-waheed-easypaisa'});
+});
 const cash:Entry={id:'cash',type:'recovery',amount:200000,retailerId:'r',date:'2026-12-04',createdAt:'2026-12-04T01:00:00Z',createdBy:'staff',createdName:'Recorder',createdRole:'salesman',status:'pending',paymentAccount:'cash',cashCustody:'staff',customerBalanceBefore:1000000,customerBalanceAfter:800000,note:'',dueDate:'',number:'REC-001000'},online:Entry={...cash,id:splitRecoveryId(cash.id),amount:300000,paymentAccount:'albaraka-ct',customerBalanceBefore:800000,customerBalanceAfter:500000,number:'REC-001001'};
 const retailer:Retailer={id:'r',name:'Fixture',area:'',phone:'',location:'',opening:[1000000,0,0,0],asOf:'2026-12-04'};
 test('cash plus online conserves total paisa and rejects missing, zero or excessive portions',()=>{

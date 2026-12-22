@@ -16,7 +16,7 @@ import {handoverDate,handoverTime} from '@/lib/handover-order';
 import {testHandoverRecipient} from '@/lib/test-workspace-model';
 import {useAccount} from './auth-gate';
 
-const destinations=CASH_ACCOUNTS.filter(a=>a.id==='muhammad-easypaisa'||a.id.startsWith('albaraka'));
+const destinations=CASH_ACCOUNTS.filter(a=>a.id.endsWith('easypaisa')||a.id.startsWith('albaraka'));
 type Portion={id:string;amount:number;source:'handover'|'recovery'};
 export default function MyWallet({entries}:{entries:Entry[]}){
  const {profile,scope,testing}=useAccount();

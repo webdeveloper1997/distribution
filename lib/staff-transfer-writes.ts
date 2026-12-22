@@ -84,7 +84,7 @@ export async function writeStaffTransfer(db:Firestore,profile:AccountProfile,id:
 }
 
 export async function confirmWalletDeposit(db:Firestore,uid:string,expected:StaffTransfer,account:NonNullable<StaffTransfer['walletDeposit']>,proof:WalletDepositProof){
- if(!['muhammad-easypaisa','albaraka-ct','albaraka-2'].includes(account))throw Error('Choose a company account.');
+ if(!['muhammad-easypaisa','col-abdul-waheed-easypaisa','albaraka-ct','albaraka-2'].includes(account))throw Error('Choose a company account.');
  await runTransaction(db,async tx=>{
   const ref=doc(db,'staffCashTransfers',expected.id),snap=await tx.get(ref),row=snap.data() as StaffTransfer|undefined;
   if(!row||row.version!==expected.version||row.status!=='received'||!row.walletAmount||row.walletDeposit)throw Error('This wallet receipt changed or is already deposited.');

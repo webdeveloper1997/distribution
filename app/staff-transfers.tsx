@@ -147,7 +147,7 @@ export function WalletDeposit({row,onClose,onSaved}:{row:StaffTransfer;onClose:(
    catch(e){setError(failure(e));lock.current=false;setBusy(false);}
   }}>
    <label>Company account<select value={account} onChange={e=>setAccount(e.target.value as typeof account)}>
-    {CASH_ACCOUNTS.filter(a=>a.id.startsWith('albaraka')||a.id==='muhammad-easypaisa').map(a=><option key={a.id} value={a.id}>{a.name}</option>)}
+    {CASH_ACCOUNTS.filter(a=>a.id.startsWith('albaraka')||a.id.endsWith('easypaisa')).map(a=><option key={a.id} value={a.id}>{a.name}</option>)}
    </select></label>
    <label>Deposit date<input required type="date" value={date} max={today()} onChange={e=>setDate(e.target.value)}/></label>
    {error&&<p className="alert" role="alert">{error}</p>}

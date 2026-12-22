@@ -92,8 +92,8 @@ service cloud.firestore {
   function workspaceKey(value) { return value.matches('^[A-Za-z0-9_-]{20,80}$'); }
   function optionalISODate(value) { return value.matches('^([0-9]{4}-[0-9]{2}-[0-9]{2})?$'); }
   function isoBusinessDate(value) { return value is string && value.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'); }
-  function cashId(id) { return id in ['cash','petty-cash','muhammad-easypaisa','albaraka-ct','albaraka-2']; }
-  function receiptAccount(data) { return data.get('type','') in ['recovery','cash-sale'] && data.get('paymentAccount','') in ['cash','muhammad-easypaisa','albaraka-ct','albaraka-2']; }
+  function cashId(id) { return id in ['cash','petty-cash','muhammad-easypaisa','col-abdul-waheed-easypaisa','albaraka-ct','albaraka-2']; }
+  function receiptAccount(data) { return data.get('type','') in ['recovery','cash-sale'] && data.get('paymentAccount','') in ['cash','muhammad-easypaisa','col-abdul-waheed-easypaisa','albaraka-ct','albaraka-2']; }
   function validPayment(data) { return 'walletReceipt' in data ? data.walletReceipt == true && data.type == 'recovery' && !('paymentAccount' in data) : !('paymentAccount' in data) || receiptAccount(data); }
   function cashBefore(id) { return exists(businessPath('cashAccounts',id)) ? get(businessPath('cashAccounts',id)).data : {}; }
   function operationMarked(state,kind,operation,split,time,actor) {
@@ -254,7 +254,7 @@ service cloud.firestore {
      cashMarked('cash','staff-transfer',id)
      && (!transferLegNeeded(before,next) || (transferLegMarked(before,next,id,'before') && transferLegMarked(before,next,id,'after')))));
   }
-  function walletCompanyAccount(id) { return id in ['muhammad-easypaisa','albaraka-ct','albaraka-2']; }
+  function walletCompanyAccount(id) { return id in ['muhammad-easypaisa','col-abdul-waheed-easypaisa','albaraka-ct','albaraka-2']; }
   function walletDepositMatches(movement,account,amount,time) {
    return movement.kind == 'deposit' && movement.account == account
     && movement.amount == amount && movement.createdAt == time;
@@ -630,7 +630,7 @@ service cloud.firestore {
   function splitVisitFields(sale,cash,online,id,previous,next,uid) {
    return sale.type == 'cash-sale' && cash.type == 'recovery' && online.type == 'recovery'
     && !staffCash(sale) && !staffCash(online) && cash.paymentAccount == 'cash'
-    && id in ['muhammad-easypaisa','albaraka-ct'] && sale.paymentAccount == id && online.paymentAccount == id
+    && id in ['muhammad-easypaisa','col-abdul-waheed-easypaisa','albaraka-ct'] && sale.paymentAccount == id && online.paymentAccount == id
     && sale.createdBy == uid && cash.createdBy == uid && online.createdBy == uid
     && sale.retailerId == cash.retailerId && sale.retailerId == online.retailerId
     && sale.createdAt == cash.createdAt && sale.createdAt == online.createdAt && sale.date == cash.date && sale.date == online.date

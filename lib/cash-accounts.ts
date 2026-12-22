@@ -1,6 +1,6 @@
 import {isStaffCash} from './staff-cash-effects';
 import type {Entry} from './ledger';
-export const CASH_ACCOUNTS=[{id:'cash',name:'Cash'},{id:'petty-cash',name:'Petty Cash'},{id:'muhammad-easypaisa',name:'Muhammad Easypaisa'},{id:'albaraka-ct',name:'Albaraka Chaudhary Traders'},{id:'albaraka-2',name:'Albaraka 2'}] as const;
+export const CASH_ACCOUNTS=[{id:'cash',name:'Cash'},{id:'petty-cash',name:'Petty Cash'},{id:'muhammad-easypaisa',name:'Muhammad Easypaisa'},{id:'col-abdul-waheed-easypaisa',name:'Col Abdul Waheed EasyPaisa'},{id:'albaraka-ct',name:'Albaraka Chaudhary Traders'},{id:'albaraka-2',name:'Albaraka 2'}] as const;
 export type CashAccountId=typeof CASH_ACCOUNTS[number]['id'];
 export type PaymentAccountId=Exclude<CashAccountId,'petty-cash'>;
 export type CashAccount={id:CashAccountId;balance:number;pending:number;openingSet?:boolean};

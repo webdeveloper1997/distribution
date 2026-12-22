@@ -1,7 +1,7 @@
 import {validBusinessDate} from './expenses';
 export type StaffTransfer={
  id:string;senderId:string;senderName:string;recipientId:string;recipientName:string;recipientKind:'staff'|'cash';
- walletAmount?:number;walletDeposit?:'muhammad-easypaisa'|'albaraka-ct'|'albaraka-2';walletDepositAt?:unknown;walletRequestedAccount?:StaffTransfer['walletDeposit'];walletRequestedAt?:unknown;
+ walletAmount?:number;walletDeposit?:'muhammad-easypaisa'|'col-abdul-waheed-easypaisa'|'albaraka-ct'|'albaraka-2';walletDepositAt?:unknown;walletRequestedAccount?:StaffTransfer['walletDeposit'];walletRequestedAt?:unknown;
  amount:number;date:string;note:string;status:'pending'|'received'|'cancelled';version:number;
  createdBy:string;createdAt:unknown;updatedBy:string;updatedAt:unknown;lastEventId:string;lastActorName:string;lastReason:string;
  receivedBy?:string;receivedName?:string;receivedAt?:unknown;receivedAmount?:number;

@@ -129,4 +129,6 @@ The cash handover inbox checks confirmed staff cash balances before offering an 
 
 Hassan can select products from every brand for retailer sales and view all inventory quantities, like Tajammul. Staff inventory remains read-only and excludes purchase costs and valuation. Catalogue editing and approval permissions are unchanged.
 
+Col Abdul Waheed EasyPaisa (03200550101) is a company payment account alongside Muhammad Easypaisa. All roles can select it for online recoveries and mixed cash/online recoveries; company wallet deposits, DSR confirmation, account history and balances use the same accounting and approval flow as the existing company accounts.
+
 DSR cash custody uses the original transfer date for the sender and the actual acceptance date in Asia/Karachi for the recipient. Date-scoped reads include both dates. A late acceptance changes the recipient day's expected cash and makes an older approved cash request require re-verification; the next approval supersedes the previous request instead of adding a duplicate. Company receipt validation uses the same calculation. The `staffCashTransfers` collection requires a COLLECTION composite index on `date ASC, receivedAt ASC` (created in production for this release).
