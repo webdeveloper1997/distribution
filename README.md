@@ -126,3 +126,5 @@ Retailer cards are light red while their saved location lacks a valid latitude a
 Admins can record a refundable registration fee or security deposit from a Supply customer’s account under **Refundable deposits**. Record the actual paying account and use **Record refund** when money comes back, including partial refunds. The amount awaiting refund is included in Assets and stays separate from sales, recoveries, and P&L.
 
 The cash handover inbox checks confirmed staff cash balances before offering an outstanding DSR receipt. Cash reserved for a pending staff handover or already transferred cannot be offered again through a stale DSR request. Received handovers remain visible for history; receipt posting still validates the business date and current balance transactionally.
+
+Hassan can select products from every brand for retailer sales and view all inventory quantities, like Tajammul. Staff inventory remains read-only and excludes purchase costs and valuation. Catalogue editing and approval permissions are unchanged.

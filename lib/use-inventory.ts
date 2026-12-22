@@ -1,8 +1,8 @@
 'use client';
 import {useProvisionalStock} from './provisional-inventory';
 import {useEffect,useState} from 'react';
-import {inventoryForRole,ZIC_BRAND_ID} from './staff-visibility';
-import {collection,onSnapshot,query,where,documentId} from './firestore';
+import {inventoryForRole} from './staff-visibility';
+import {collection,onSnapshot} from './firestore';
 import {db} from './firebase';
 import {readArchiveCache,saveArchiveCache} from './ledger-cache';
 import {inventoryView,type InventoryBrand,type InventoryCategory,type InventoryProduct,type InventoryView} from './inventory';
@@ -14,10 +14,10 @@ export function useInventory(scope:string,manage:boolean,role:string){
  const pending=useProvisionalStock();
  const [data,setData]=useState<InventoryData>(empty),[loaded,setLoaded]=useState(false),[error,setError]=useState(''),[saved,setSaved]=useState(true),[attempt,setAttempt]=useState(0);
  useEffect(()=>{let active=true;const stops:(()=>void)[]=[];setData(empty());setLoaded(false);setError('');setSaved(true);
-  const cacheKey=manage?'inventory-admin-v2':role==='zic-salesperson'?'inventory-zic-view-v2':'inventory-view-v1';
+  const cacheKey=manage?'inventory-admin-v2':'inventory-view-v1';
   void (async()=>{const archive=await readArchiveCache<InventoryData>(scope,cacheKey).catch(()=>undefined)??(role==='zic-salesperson'?await readArchiveCache<InventoryData>(scope,'inventory-view-v1').catch(()=>undefined):undefined);let current=inventoryForRole(archive??empty(),role);if(!manage)current={...current,products:current.products.map(inventoryView)};if(!active)return;setData(current);if(archive)setLoaded(true);const seen=new Set<string>(),cached=new Set(['brands','categories','products']);
    for(const [key,path] of [['brands','inventoryBrands'],['categories','inventoryCategories'],['products',manage?'inventoryProducts':'inventoryViews']] as const){
-    stops.push(onSnapshot(role==='zic-salesperson'&&key!=='categories'?query(collection(db,path),where(key==='brands'?documentId():'brandId','==',ZIC_BRAND_ID)):collection(db,path),{includeMetadataChanges:true},snapshot=>{
+    stops.push(onSnapshot(collection(db,path),{includeMetadataChanges:true},snapshot=>{
      if(!active)return;
      // A partial SDK cache must not erase a previously complete local snapshot.
      if(snapshot.metadata.fromCache){cached.add(key);setSaved(true);return;}

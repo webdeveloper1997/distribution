@@ -27,8 +27,8 @@ test('both roles see the changed stock in red while pending and confirmed stock 
  for(const role of ['admin','salesman','zic-salesperson']){const red=render(role,1,[pending]);assert.match(red,/class="pending-balance">23 /);assert.match(red,/Pending verification · 2 pieces sold/);assert.doesNotMatch(red,/class="verified-balance">25 /);const green=render(role);assert.match(green,/class="verified-balance">25 /);assert.doesNotMatch(green,/Pending verification ·/);}
 });
 
-test('Hassan sees only ZIC products even when a broad former inventory cache reaches the screen',()=>{
- render('zic-salesperson');globalThis.inventoryFixture.data.brands.push({id:'s-oil',name:'S-Oil private brand',categoryId:''});globalThis.inventoryFixture.data.products.push({...globalThis.inventoryFixture.data.products[0],id:'hidden',brandId:'s-oil',name:'Hidden non-ZIC product'});const html=renderToStaticMarkup(React.createElement(ProvisionalInventory,{entries:[],ready:true},React.createElement(Inventory)));assert.match(html,/Oil 000/);assert.doesNotMatch(html,/Hidden non-ZIC product|S-Oil private brand/);
+test('Hassan sees all brands in read-only inventory',()=>{
+ render('zic-salesperson');globalThis.inventoryFixture.data.brands.push({id:'s-oil',name:'S-Oil private brand',categoryId:''});globalThis.inventoryFixture.data.products.push({...globalThis.inventoryFixture.data.products[0],id:'hidden',brandId:'s-oil',name:'Hidden non-ZIC product'});const html=renderToStaticMarkup(React.createElement(ProvisionalInventory,{entries:[],ready:true},React.createElement(Inventory)));assert.match(html,/Oil 000/);assert.match(html,/Hidden non-ZIC product/);assert.match(html,/S-Oil private brand/);
 });
 
 test('inventory valuation is manager-only and totals the full inventory beyond the visible page',()=>{for(const role of ['admin','accountant']){const html=render(role,30);assert.match(html,/Total inventory value/);assert.match(html,/92,587.5/);assert.match(html,/Value by brand/);}for(const role of ['salesman','zic-salesperson'])assert.doesNotMatch(render(role,30),/Inventory valuation|Total inventory value|Known inventory value|Value by brand|92,587.5/);});

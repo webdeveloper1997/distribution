@@ -921,7 +921,7 @@ service cloud.firestore {
    return getAfter(businessPath('inventoryViews',id)).data == inventoryView(data);
   }
   match /inventoryViews/{id} {
-   allow read: if member(false) && (currentProfile().role != 'zic-salesperson' || resource.data.brandId == 'zic');
+   allow read: if member(false);
    allow create,update: if accountActivityOwner()
     && getAfter(/databases/$(database)/documents/inventoryProducts/$(id)).data.updatedAt == request.time
     && request.resource.data == inventoryView(getAfter(/databases/$(database)/documents/inventoryProducts/$(id)).data);
@@ -941,7 +941,7 @@ service cloud.firestore {
     && data.updatedBy == uid && data.updatedAt == time;
   }
   match /inventoryBrands/{id} {
-   allow read: if member(false) && (currentProfile().role != 'zic-salesperson' || id == 'zic');
+   allow read: if member(false);
    allow create,update: if accountActivityOwner() && inventoryBrandFields(request.resource.data,request.auth.uid,request.time) && inventoryCategoryValid(request.resource.data.categoryId);
   }
   function commercialStockFields(before,next,uid,time) {
@@ -2241,7 +2241,7 @@ service cloud.firestore {
    return getAfter(businessPath('inventoryViews',id)).data == inventoryView(data);
   }
   match /inventoryViews/{id} {
-   allow read: if testChecked(member(false) && (currentProfile().role != 'zic-salesperson' || resource.data.brandId == 'zic'));
+   allow read: if testMember();
    allow create,update: if testChecked(accountActivityOwner()
     && getAfter(/databases/$(database)/documents/testWorkspaces/$(owner)/runs/$(run)/inventoryProducts/$(id)).data.updatedAt == request.time
     && request.resource.data == inventoryView(getAfter(/databases/$(database)/documents/testWorkspaces/$(owner)/runs/$(run)/inventoryProducts/$(id)).data));
@@ -2251,7 +2251,7 @@ service cloud.firestore {
    allow create,update: if testAccountOwner() && inventoryCategoryFields(request.resource.data,request.auth.uid,request.time);
   }
   match /inventoryBrands/{id} {
-   allow read: if testChecked(member(false) && (currentProfile().role != 'zic-salesperson' || id == 'zic'));
+   allow read: if testMember();
    allow create,update: if testAccountOwner() && inventoryBrandFields(request.resource.data,request.auth.uid,request.time) && inventoryCategoryValid(request.resource.data.categoryId);
   }
   function commercialStock(id) {

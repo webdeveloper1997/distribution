@@ -13,7 +13,7 @@ test('full stock exports beyond display pagination, with explicit branded names 
 });
 test('staff exports never include costs even when supplied private objects and a forced include-cost flag; Hassan exports only ZIC',()=>{
  const products=[product(),product({id:'secret',brandId:'s-oil',name:'Other oil'})];
- for(const role of ['salesman','zic-salesperson']){const rows=stockExportRows(products,brands,role,new Map(),true);assert.ok(rows.every(p=>p.costPaisa===null));assert.equal(rows.length,role==='zic-salesperson'?1:2);}
+ for(const role of ['salesman','zic-salesperson']){const rows=stockExportRows(products,brands,role,new Map(),true);assert.ok(rows.every(p=>p.costPaisa===null));assert.equal(rows.length,2);}
 });
 test('exports project pending sales and resellable returns, including provisional new products',()=>{
  const entries=[{id:'s',status:'pending',type:'sale',date:'2026-12-04',createdAt:'1',items:[{productId:'oil',quantityPieces:3}]},{id:'r',status:'pending',type:'sale-return',date:'2026-12-04',createdAt:'2',returnInfo:{productId:'new',condition:'resellable',quantityPieces:4}}] as Entry[];

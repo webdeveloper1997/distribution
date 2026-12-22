@@ -7,8 +7,8 @@ test('staff activity fails closed for customers, vendors and unknown accounts, w
  for(const role of ['salesman','zic-salesperson']){assert.deepEqual(visibleRetailers(directory,role).map(r=>r.id),['retailer','old-retailer']);assert.deepEqual(visibleLedgerEntries(entries,directory,role).map(e=>e.retailerId),['retailer','old-retailer']);assert.deepEqual(visibleLedgerEntries(entries,[],role),[]);}
  for(const role of ['admin','accountant'])assert.deepEqual(visibleLedgerEntries(entries,directory,role),entries);
 });
-test('ZIC filtering removes other brands from both products and catalog, including formerly broad cached inventories',()=>{
- const inventory={brands:[{id:'zic'},{id:'s-oil'}],products:[{brandId:'zic',name:'M3'},{brandId:'s-oil',name:'Other oil'}]},copy=structuredClone(inventory);assert.deepEqual(inventoryForRole(inventory,'zic-salesperson'),{brands:[{id:'zic'}],products:[{brandId:'zic',name:'M3'}]});assert.deepEqual(inventory,copy);for(const role of ['salesman','admin','accountant'])assert.deepEqual(inventoryForRole(inventory,role),inventory);
+test('Hassan and Tajammul see the full brand catalog without mutating inventory',()=>{
+ const inventory={brands:[{id:'zic'},{id:'s-oil'}],products:[{brandId:'zic',name:'M3'},{brandId:'s-oil',name:'Other oil'}]},copy=structuredClone(inventory);for(const role of ['zic-salesperson','salesman','admin','accountant'])assert.deepEqual(inventoryForRole(inventory,role),inventory);assert.deepEqual(inventory,copy);
 });
 test('staff cash shows the remaining all-date wallet after partial/full handovers and pending expenses exactly once',()=>{
  const expenses=[{staffId:'hassan',account:'staff',status:'pending',amount:200,date:'2026-11-30'},{staffId:'hassan',account:'staff',status:'approved',amount:500},{staffId:'tajammul',account:'staff',status:'pending',amount:900}] as Expense[];
