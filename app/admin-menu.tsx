@@ -2,11 +2,10 @@
 import {lockBodyScroll} from '@/lib/body-scroll-lock';
 import {hasAdminPermissions} from '@/lib/account-access';
 
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useRef} from 'react';
 import {ArrowLeftRight,Wallet,Clock,MapPin,Package,NotebookPen,Receipt,Store,TrendingUp,Truck,Tags,FlaskConical,Printer,Settings,X} from 'lucide-react';
 import type {AdminSection} from './app-navigation';
-import {collection,limit,onSnapshot,query,where} from '@/lib/firestore';
-import {db} from '@/lib/firebase';
+import {useDSRCashCards} from './dsr-cash-inbox';
 import {usePreview} from './transaction-approvals';
 import {useAccount} from './auth-gate';
 export const SETTINGS_SECTIONS=['retailer-credit','account-activity','print-activity','printer-settings','route-management'] as const;
@@ -36,11 +35,7 @@ export function availableSections(role:string){return ADMIN_SECTIONS.filter(sect
 export default function AdminMenu({current,retailersSelected,activitySelected,onClose,onSelect,onRetailers,onActivity,onManageTags}:{current?:AdminSection;retailersSelected:boolean;activitySelected:boolean;onClose:()=>void;onSelect:(section:AdminSection)=>void;onRetailers:()=>void;onActivity:()=>void;onManageTags:()=>void}){
  const {waiting}=usePreview();
  const {profile,signOut,testing}=useAccount();const panel=useRef<HTMLElement>(null);
- const [dsrCashWaiting,setDSRCashWaiting]=useState(false);
- useEffect(()=>{
-  if(!hasAdminPermissions(profile.role))return;
-  return onSnapshot(query(collection(db,'dsrCashRequests'),where('status','in',['pending','not-received']),limit(1)),s=>setDSRCashWaiting(!s.empty),()=>setDSRCashWaiting(false));
- },[profile.uid,profile.role]);
+ const {waiting:dsrCashWaiting}=useDSRCashCards(hasAdminPermissions(profile.role));
  useEffect(()=>{
   const previous=document.activeElement instanceof HTMLElement?document.activeElement:null;const unlockScroll=lockBodyScroll();
   panel.current?.querySelector<HTMLButtonElement>('button')?.focus();

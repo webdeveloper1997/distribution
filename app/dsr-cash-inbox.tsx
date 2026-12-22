@@ -53,7 +53,7 @@ export function useDSRCashCards(enabled:boolean){
     {row.status==='pending'&&<button className="secondary small" disabled={!ready||offline} onClick={()=>{setError('');setSelected({row,approve:false});}}>Reject</button>}
    </>}/>};
  });
- return {cards,feedback:<>
+ return {cards,waiting:rows.some(row=>['pending','not-received'].includes(row.status)&&(available[row.staffId]??0)>=row.amount),feedback:<>
   {!selected&&error&&<p className="alert" role="alert">{error} <button className="text-button" onClick={()=>{setError('');setAttempt(n=>n+1);}}>Retry</button></p>}
   {notice&&<p className="inventory-save-notice" role="status">{notice}</p>}
   {selected&&<ReceiptDialog row={selected.row} approve={selected.approve} busy={busy} disabled={!ready||offline} error={error}
