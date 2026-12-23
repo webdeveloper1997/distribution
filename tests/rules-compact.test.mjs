@@ -2,6 +2,11 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {compactRules} from '../scripts/compact-firestore-rules.mjs';
+test('large rule sets use collision-free two-character aliases and retain exact inverse verification',()=>{
+ const source=Array.from({length:240},(_,i)=>`function validator${i}(value) { return value == ${i}; }`).join('\n');
+ const result=compactRules(source),names=[...result.source.matchAll(/function (\w+)\(/g)].map(m=>m[1]);
+ assert.equal(names.length,240);assert.equal(new Set(names).size,240);assert.ok(names.every(name=>/^[a-z][0-9]$/.test(name)));
+});
 test('deployment aliases preserve comments, strings, fields and wildcard namespaces',()=>{
  const source=`// member() remains in this comment\nfunction member(value) { return value.member == 'member()' && request.auth != null; }\nfunction helper(r0) { return member(r0) && r0.member(); }\nmatch /retailers/{uid} { allow read: if helper(resource.data); }`;
  const result=compactRules(source);assert.equal(result.functions,2);assert.ok(!result.source.includes('function member('));assert.ok(result.source.includes('// member() remains in this comment'));assert.ok(result.source.includes("value.member == 'member()'"));assert.ok(result.source.includes('r0.member()'));assert.ok(result.source.includes('match /retailers/{uid}'));assert.deepEqual(compactRules(source),result);

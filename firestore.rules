@@ -396,18 +396,20 @@ service cloud.firestore {
     && isoBusinessDate(data.date)
     && data.createdBy == uid && data.createdName == name && data.createdAt == time;
   }
+  function directHandoverFields(data,staff,balance,uid,name,time) {
+   return handoverFields(data,uid,name,time) && data.staffName == staff
+    && ((data.amount > 0 && data.amount == balance) || data.note.size() > 0) && !('dsrRequestId' in data);
+  }
   match /cashHandovers/{id} {
    allow create: if ('transferId' in request.resource.data) && member(false) && transferCashRecord(id,false);
    allow read: if administrator() || (member(false) && resource.data.staffId == request.auth.uid);
    allow create: if 'dsrRequestId' in request.resource.data && administrator()
     && validDsrCashReceipt(id,request.resource.data)
     && staffMarked(request.resource.data.staffId,'handover',id) && cashMarked('cash','handover',id);
-   allow create: if !id.matches('^dsr-cash-.*') && !('transferId' in request.resource.data) && accountActivityOwner() && handoverFields(request.resource.data,request.auth.uid,currentRecorderName(),request.time)
+   allow create: if !id.matches('^dsr-cash-.*') && !('transferId' in request.resource.data) && accountActivityOwner()
     && exists(businessPath('staffDirectory',request.resource.data.staffId))
-    && request.resource.data.staffName == get(businessPath('staffDirectory',request.resource.data.staffId)).data.name
-    && ((request.resource.data.amount > 0 && request.resource.data.amount == staffBefore(request.resource.data.staffId).get('balance',0)) || request.resource.data.note.size() > 0)
-    && staffMarked(request.resource.data.staffId,'handover',id) && cashMarked('cash','handover',id)
-    && !('dsrRequestId' in request.resource.data);
+    && directHandoverFields(request.resource.data,get(businessPath('staffDirectory',request.resource.data.staffId)).data.name,staffBefore(request.resource.data.staffId).get('balance',0),request.auth.uid,currentRecorderName(),request.time)
+    && staffMarked(request.resource.data.staffId,'handover',id) && cashMarked('cash','handover',id);
   }
   function expenseCategoryFields(data,uid,time) {
    return data.keys().hasOnly(['name','active','staffAllowed','updatedBy','updatedAt'])
@@ -517,6 +519,19 @@ service cloud.firestore {
     && wallet.get('balance',-1) == 0 && wallet.get('pending',-1) == 0 && wallet.get('handoverReserved',0) == 0
     && transfer.status == 'received' && transfer.senderId == before.staffId && transfer.recipientKind == 'staff';
   }
+  function dsrDeclineFields(before,next,uid,name,time) {
+   return before.status == 'pending' && next.status == 'not-received'
+    && next.diff(before).affectedKeys().hasOnly(['status','declinedBy','declinedName','declinedAt'])
+    && next.declinedBy == uid && next.declinedName == name && next.declinedAt == time;
+  }
+  function dsrSupersededFields(before,next,report,time) {
+   return next.diff(before).affectedKeys().hasOnly(['status']) && report.approvedAt == time && report.version > before.reportVersion;
+  }
+  function dsrAcknowledgedFields(before,next,receipt) {
+   return before.status in ['pending','not-received'] && before.get('receivedAmount',0) == 0
+    && next.diff(before).affectedKeys().hasOnly(['status','receivedBy','receivedName','receivedAt'])
+    && next.receivedBy == receipt.createdBy && next.receivedName == receipt.createdName && next.receivedAt == receipt.createdAt;
+  }
   match /dsrCashRequests/{id} {
    allow read: if member(false);
    allow update: if administrator() && partialCashFields(resource.data,request.resource.data,getAfter(businessPath('cashHandovers',request.resource.data.lastReceiptId)).data,id,request.auth.uid,currentRecorderName(),request.time);
@@ -525,22 +540,12 @@ service cloud.firestore {
     && forwardedCashFields(resource.data,request.resource.data,staffBefore(resource.data.staffId),get(businessPath('staffCashTransfers',request.resource.data.forwardedTransferId)).data,request.auth.uid,request.time);
    allow create: if accountActivityOwner() && dsrRequestCreated(request.resource.data,getAfter(businessPath('settlementReports',request.resource.data.date)).data,id,request.auth.uid,request.time)
     && get(businessPath('staffDirectory',request.resource.data.staffId)).data.name == request.resource.data.staffName;
-   function receiptAcknowledged(next,id) {
-    let receipt=get(businessPath('cashHandovers','dsr-cash-'+id)).data;
-    return next.receivedBy == receipt.createdBy && next.receivedName == receipt.createdName && next.receivedAt == receipt.createdAt;
-   }
    allow update: if request.resource.data.status == 'received' && administrator()
-    && resource.data.status in ['pending','not-received']
-    && resource.data.get('receivedAmount',0) == 0
-    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','receivedBy','receivedName','receivedAt'])
-    && receiptAcknowledged(request.resource.data,id);
-   allow update: if request.resource.data.status != 'received' && administrator() && (request.resource.data.status == 'not-received' || accountActivityOwner()) && resource.data.status in ['pending','not-received'] && (
-    (resource.data.status == 'pending' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','declinedBy','declinedName','declinedAt'])
-     && request.resource.data.status == 'not-received' && !exists(businessPath('cashHandovers','dsr-cash-'+id)) && request.resource.data.declinedBy == request.auth.uid
-     && request.resource.data.declinedName == currentRecorderName() && request.resource.data.declinedAt == request.time)
-    || (request.resource.data.status == 'superseded' && !exists(businessPath('cashHandovers','dsr-cash-'+id)) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
-     && getAfter(businessPath('settlementReports',resource.data.date)).data.approvedAt == request.time
-     && getAfter(businessPath('settlementReports',resource.data.date)).data.version > resource.data.reportVersion));
+    && dsrAcknowledgedFields(resource.data,request.resource.data,get(businessPath('cashHandovers','dsr-cash-'+id)).data);
+   allow update: if request.resource.data.status != 'received' && administrator() && (request.resource.data.status == 'not-received' || accountActivityOwner()) && resource.data.status in ['pending','not-received']
+    && !exists(businessPath('cashHandovers','dsr-cash-'+id)) && (
+     dsrDeclineFields(resource.data,request.resource.data,request.auth.uid,currentRecorderName(),request.time)
+     || (request.resource.data.status == 'superseded' && dsrSupersededFields(resource.data,request.resource.data,getAfter(businessPath('settlementReports',resource.data.date)).data,request.time)));
   }
   function dsrCloseFields(next,before,date,uid,name,time) {
    return next.keys().hasOnly(['date','staffId','staffName','signature','closedAt','version'])
@@ -737,14 +742,16 @@ service cloud.firestore {
   function validHandoverMovement(data,id) {
    return handoverMovementFields(data,id,getAfter(businessPath('cashHandovers',data.handoverId)).data,request.auth.uid,request.time);
   }
+  function returnMovementFields(data,entry,id,uid,time) {
+   return id == 'return-'+data.returnId && data.account == entry.returnInfo.refundAccount && data.amount == entry.amount
+    && data.createdBy == uid && data.createdAt == time;
+  }
   match /cashMovements/{id} {
    allow create: if request.resource.data.kind == 'staff-handover' && administrator() && validHandoverMovement(request.resource.data,id);
    allow create: if request.resource.data.kind == 'staff-transfer' && member(false) && transferCashRecord(id,true);
-   allow create: if request.resource.data.kind == 'sale-return' && accountActivityOwner() && id == 'return-'+request.resource.data.returnId
+   allow create: if request.resource.data.kind == 'sale-return' && accountActivityOwner()
     && returnPosted(request.resource.data.returnId)
-    && request.resource.data.account == getAfter(businessPath('entries',request.resource.data.returnId)).data.returnInfo.refundAccount
-    && request.resource.data.amount == getAfter(businessPath('entries',request.resource.data.returnId)).data.amount
-    && request.resource.data.createdBy == request.auth.uid && request.resource.data.createdAt == request.time;
+    && returnMovementFields(request.resource.data,getAfter(businessPath('entries',request.resource.data.returnId)).data,id,request.auth.uid,request.time);
 
    allow create: if request.resource.data.kind in ['deposit','withdrawal'] && accountActivityOwner() && directCashFields(request.resource.data,request.auth.uid,request.time)
     && cashMarked(request.resource.data.account,'direct',id);
@@ -1059,12 +1066,14 @@ service cloud.firestore {
    return audit.asOf == publication.asOf && audit.updatedBy == publication.updatedBy
     && audit.updatedAt == request.time && audit.reviews.keys().toSet() == publication.grades.keys().toSet();
   }
+  function creditPublicationFields(data,uid,time) {
+   return creditReviewStamp(data,uid,time) && data.keys().hasOnly(['asOf','policyVersion','updatedBy','updatedAt','runId','grades'])
+    && data.runId is string && data.runId.matches('^[a-z0-9-]{36}$')
+    && data.grades is map && data.grades.values().toSet().hasOnly(['good','medium','bad']);
+  }
   match /settings/retailerCreditGrades {
    allow get: if member(false);
-   allow create,update: if accountActivityOwner() && creditReviewStamp(request.resource.data,request.auth.uid,request.time)
-    && request.resource.data.keys().hasOnly(['asOf','policyVersion','updatedBy','updatedAt','runId','grades'])
-    && request.resource.data.runId is string && request.resource.data.runId.matches('^[a-z0-9-]{36}$')
-    && request.resource.data.grades is map && request.resource.data.grades.values().toSet().hasOnly(['good','medium','bad'])
+   allow create,update: if accountActivityOwner() && creditPublicationFields(request.resource.data,request.auth.uid,request.time)
     && creditReviewMatches(request.resource.data);
   }
   match /retailerCreditReviews/{id} {
@@ -1666,11 +1675,13 @@ service cloud.firestore {
    allow update: if accountActivityOwner() && (request.resource.data.lastEntryId == resource.data.lastEntryId ? financeDetails(resource.data,request.resource.data,request.auth.uid,request.time)
     : (!exists(businessPath('financeEntries',request.resource.data.lastEntryId)) && financeSettlement(resource.data,request.resource.data,getAfter(businessPath('financeEntries',request.resource.data.lastEntryId)).data,id,request.auth.uid,request.time)));
   }
+  function financeEntryPostedFields(account,id,time) {
+   return account.lastEntryId == id && account.updatedAt == time;
+  }
   match /financeEntries/{id} {
    allow read: if administrator() && (resource == null || accountActivityOwner() || get(businessPath('financeAccounts',resource.data.financeId)).data.group == 'bank');
    allow create: if accountActivityOwner() && financeEntryFields(request.resource.data,request.auth.uid,request.time)
-    && getAfter(businessPath('financeAccounts',request.resource.data.financeId)).data.lastEntryId == id
-    && getAfter(businessPath('financeAccounts',request.resource.data.financeId)).data.updatedAt == request.time
+    && financeEntryPostedFields(getAfter(businessPath('financeAccounts',request.resource.data.financeId)).data,id,request.time)
     && (request.resource.data.account == '' || financeEntryCashMarked(request.resource.data,id));
   }
   function financeMovementFields(m,e,uid,time) {
@@ -2026,12 +2037,10 @@ service cloud.firestore {
    allow create: if testChecked('dsrRequestId' in request.resource.data && administrator()
     && validDsrCashReceipt(id,request.resource.data)
     && staffMarked(request.resource.data.staffId,'handover',id) && cashMarked('cash','handover',id));
-   allow create: if testChecked(!id.matches('^dsr-cash-.*') && !('transferId' in request.resource.data) && accountActivityOwner() && handoverFields(request.resource.data,request.auth.uid,currentRecorderName(),request.time)
+   allow create: if testChecked(!id.matches('^dsr-cash-.*') && !('transferId' in request.resource.data) && accountActivityOwner()
     && exists(businessPath('staffDirectory',request.resource.data.staffId))
-    && request.resource.data.staffName == get(businessPath('staffDirectory',request.resource.data.staffId)).data.name
-    && ((request.resource.data.amount > 0 && request.resource.data.amount == staffBefore(request.resource.data.staffId).get('balance',0)) || request.resource.data.note.size() > 0)
-    && staffMarked(request.resource.data.staffId,'handover',id) && cashMarked('cash','handover',id)
-    && !('dsrRequestId' in request.resource.data));
+    && directHandoverFields(request.resource.data,get(businessPath('staffDirectory',request.resource.data.staffId)).data.name,staffBefore(request.resource.data.staffId).get('balance',0),request.auth.uid,currentRecorderName(),request.time)
+    && staffMarked(request.resource.data.staffId,'handover',id) && cashMarked('cash','handover',id));
   }
   match /expenseCategories/{id} {
    allow read: if testChecked(member(false) && (administrator() || resource.data.staffAllowed == true));
@@ -2073,22 +2082,12 @@ service cloud.firestore {
     && forwardedCashFields(resource.data,request.resource.data,staffBefore(resource.data.staffId),get(businessPath('staffCashTransfers',request.resource.data.forwardedTransferId)).data,request.auth.uid,request.time));
    allow create: if testAccountOwner() && dsrRequestCreated(request.resource.data,getAfter(businessPath('settlementReports',request.resource.data.date)).data,id,request.auth.uid,request.time)
     && get(businessPath('staffDirectory',request.resource.data.staffId)).data.name == request.resource.data.staffName;
-   function receiptAcknowledged(next,id) {
-    let receipt=get(businessPath('cashHandovers','dsr-cash-'+id)).data;
-    return next.receivedBy == receipt.createdBy && next.receivedName == receipt.createdName && next.receivedAt == receipt.createdAt;
-   }
    allow update: if testChecked(request.resource.data.status == 'received' && administrator()
-    && resource.data.status in ['pending','not-received']
-    && resource.data.get('receivedAmount',0) == 0
-    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','receivedBy','receivedName','receivedAt'])
-    && receiptAcknowledged(request.resource.data,id));
-   allow update: if testChecked(request.resource.data.status != 'received' && administrator() && (request.resource.data.status == 'not-received' || accountActivityOwner()) && resource.data.status in ['pending','not-received'] && (
-    (resource.data.status == 'pending' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','declinedBy','declinedName','declinedAt'])
-     && request.resource.data.status == 'not-received' && !exists(businessPath('cashHandovers','dsr-cash-'+id)) && request.resource.data.declinedBy == request.auth.uid
-     && request.resource.data.declinedName == currentRecorderName() && request.resource.data.declinedAt == request.time)
-    || (request.resource.data.status == 'superseded' && !exists(businessPath('cashHandovers','dsr-cash-'+id)) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
-     && getAfter(businessPath('settlementReports',resource.data.date)).data.approvedAt == request.time
-     && getAfter(businessPath('settlementReports',resource.data.date)).data.version > resource.data.reportVersion)));
+    && dsrAcknowledgedFields(resource.data,request.resource.data,get(businessPath('cashHandovers','dsr-cash-'+id)).data));
+   allow update: if testChecked(request.resource.data.status != 'received' && administrator() && (request.resource.data.status == 'not-received' || accountActivityOwner()) && resource.data.status in ['pending','not-received']
+    && !exists(businessPath('cashHandovers','dsr-cash-'+id)) && (
+     dsrDeclineFields(resource.data,request.resource.data,request.auth.uid,currentRecorderName(),request.time)
+     || (request.resource.data.status == 'superseded' && dsrSupersededFields(resource.data,request.resource.data,getAfter(businessPath('settlementReports',resource.data.date)).data,request.time))));
   }
   match /dsrDayClosures/{date} {
    allow get: if testChecked(administrator() || request.auth != null && dsrCloserProfile(currentProfile()));
@@ -2180,11 +2179,9 @@ service cloud.firestore {
   match /cashMovements/{id} {
    allow create: if testChecked(request.resource.data.kind == 'staff-handover' && administrator() && validHandoverMovement(request.resource.data,id));
    allow create: if testChecked(request.resource.data.kind == 'staff-transfer' && member(false) && transferCashRecord(id,true));
-   allow create: if testChecked(request.resource.data.kind == 'sale-return' && accountActivityOwner() && id == 'return-'+request.resource.data.returnId
+   allow create: if testChecked(request.resource.data.kind == 'sale-return' && accountActivityOwner()
     && returnPosted(request.resource.data.returnId)
-    && request.resource.data.account == getAfter(businessPath('entries',request.resource.data.returnId)).data.returnInfo.refundAccount
-    && request.resource.data.amount == getAfter(businessPath('entries',request.resource.data.returnId)).data.amount
-    && request.resource.data.createdBy == request.auth.uid && request.resource.data.createdAt == request.time);
+    && returnMovementFields(request.resource.data,getAfter(businessPath('entries',request.resource.data.returnId)).data,id,request.auth.uid,request.time));
 
    allow create: if testChecked(request.resource.data.kind in ['deposit','withdrawal'] && accountActivityOwner() && directCashFields(request.resource.data,request.auth.uid,request.time)
     && cashMarked(request.resource.data.account,'direct',id));
@@ -2332,10 +2329,7 @@ service cloud.firestore {
   }
   match /settings/retailerCreditGrades {
    allow get: if testMember();
-   allow create,update: if testAccountOwner() && creditReviewStamp(request.resource.data,request.auth.uid,request.time)
-    && request.resource.data.keys().hasOnly(['asOf','policyVersion','updatedBy','updatedAt','runId','grades'])
-    && request.resource.data.runId is string && request.resource.data.runId.matches('^[a-z0-9-]{36}$')
-    && request.resource.data.grades is map && request.resource.data.grades.values().toSet().hasOnly(['good','medium','bad'])
+   allow create,update: if testAccountOwner() && creditPublicationFields(request.resource.data,request.auth.uid,request.time)
     && creditReviewMatches(request.resource.data);
   }
   match /retailerCreditReviews/{id} {
@@ -2639,8 +2633,7 @@ service cloud.firestore {
   match /financeEntries/{id} {
    allow read: if testChecked(administrator() && (resource == null || accountActivityOwner() || get(businessPath('financeAccounts',resource.data.financeId)).data.group == 'bank'));
    allow create: if testChecked(accountActivityOwner() && financeEntryFields(request.resource.data,request.auth.uid,request.time)
-    && getAfter(businessPath('financeAccounts',request.resource.data.financeId)).data.lastEntryId == id
-    && getAfter(businessPath('financeAccounts',request.resource.data.financeId)).data.updatedAt == request.time
+    && financeEntryPostedFields(getAfter(businessPath('financeAccounts',request.resource.data.financeId)).data,id,request.time)
     && (request.resource.data.account == '' || financeEntryCashMarked(request.resource.data,id)));
   }
   match /cashMovements/{id} {

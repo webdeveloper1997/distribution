@@ -40,7 +40,7 @@ function compactLocals(source){
      layout[token.start-1]==='/'||layout[token.end]==='/'||/^\s*\(/.test(layout.slice(token.end)))continue;
    if(!aliases.has(token.name)){
     let alias;
-    do{alias='v'+(sequence++).toString(36);}while(occupied.has(alias));
+    do{const n=sequence++;alias=n<260?'ABCDEFGHIJKLMNOPQRSTUVWXYZ'[Math.floor(n/10)]+(n%10):'V'+n.toString(36);}while(occupied.has(alias));
     aliases.set(token.name,alias);
    }
    replacements.set(token.start,aliases.get(token.name));
@@ -106,7 +106,7 @@ export function compactRules(source){
  const tokens=identifiers(source),occupied=new Set(tokens.map(t=>t.name)),names=[];
  for(let i=1;i<tokens.length;i++)if(tokens[i-1].name==='function'&&!names.includes(tokens[i].name))names.push(tokens[i].name);
  const mapping=new Map();let sequence=0;
- for(const name of names){let alias;do{alias='r'+(sequence++).toString(36);}while(occupied.has(alias));mapping.set(name,alias);}
+ for(const name of names){let alias;do{const n=sequence++;alias=n<260?'abcdefghijklmnopqrstuvwxyz'[Math.floor(n/10)]+(n%10):'z'+n.toString(36);}while(occupied.has(alias));mapping.set(name,alias);}
  const compact=rename(source,mapping),inverse=new Map([...mapping].map(([name,alias])=>[alias,name]));
  if(rename(compact,inverse)!==source)throw Error('Rule compaction failed exact round-trip verification.');
  return {source:compactContext(compactLocals(compact)),functions:mapping.size};
