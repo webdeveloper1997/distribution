@@ -1,5 +1,32 @@
 import {writeStaffTransfer} from '../lib/staff-transfer-writes';
-import {closeForwardedCashRequest,type DSRCashRequest} from '../lib/dsr-cash-requests';
+import {answerDSRCash,closeForwardedCashRequest,dsrCashRemaining,type DSRCashRequest} from '../lib/dsr-cash-requests';
+test('partial receipts preserve totals, serialize money, support accountant receipt and admin completion, and reject stale overpayments',async()=>{
+ const {admin,sales,id}=await setup(),accountant=await client('accountant'),date='2026-12-04',rid=prefix+'partial';
+ const entry={...receipt(sales,id,'cash',14940000),date,status:'approved' as const};const {id:eid,...body}=entry;await seed('entries/'+eid,body);
+ await seed('staffCashAccounts/'+sales.profile.uid,{balance:14940000,pending:0,handoverReserved:0});await seed('cashAccounts/cash',{balance:123400,pending:700});
+ const request:DSRCashRequest={id:rid,date,staffId:sales.profile.uid,staffName:recorderName(sales.profile),amount:14940000,reportVersion:1,status:'pending',approvedBy:admin.profile.uid,approvedName:'Admin',approvedAt:''};const {id:_,...rbody}=request;await seed('dsrCashRequests/'+rid,rbody);
+ const first='dsr-cash-'+rid+'-part-0',last='dsr-cash-'+rid+'-part-14090000';for(const r of [first,last]){paths.add('cashHandovers/'+r);paths.add('cashMovements/handover-'+r);}
+ for(const amount of [0,-1,1.5,14940001])await assert.rejects(answerDSRCash(admin.db,admin.profile,request,true,amount));
+ await assert.rejects(updateDoc(doc(sales.db,'dsrCashRequests',rid),{receivedAmount:14090000,lastReceiptId:first,receivedBy:sales.profile.uid,receivedName:request.staffName,receivedAt:serverTimestamp()}),denied);
+ assert.equal(await answerDSRCash(accountant.db,accountant.profile,request,true,14090000),'partial');
+ const partial={...await read(admin.db,'dsrCashRequests/'+rid),id:rid} as DSRCashRequest;assert.equal(partial.amount,14940000);assert.equal(partial.receivedAmount,14090000);assert.equal(dsrCashRemaining(partial),850000);assert.equal(partial.status,'pending');assert.equal((await read(admin.db,'staffCashAccounts/'+sales.profile.uid)).balance,850000);assert.equal((await read(admin.db,'cashAccounts/cash')).balance,14213400);assert.equal((await read(admin.db,'cashAccounts/cash')).pending,700);
+ await answerDSRCash(accountant.db,accountant.profile,request,true,14090000);assert.equal((await read(admin.db,'cashAccounts/cash')).balance,14213400);
+ await assert.rejects(answerDSRCash(admin.db,admin.profile,request,true));await assert.rejects(answerDSRCash(admin.db,admin.profile,partial,true,850001));
+ await answerDSRCash(accountant.db,accountant.profile,partial,false);const rejected={...await read(admin.db,'dsrCashRequests/'+rid),id:rid} as DSRCashRequest;assert.equal(rejected.receivedAmount,14090000);assert.equal(rejected.status,'not-received');
+ assert.equal(await answerDSRCash(admin.db,admin.profile,rejected,true),'received');await answerDSRCash(admin.db,admin.profile,rejected,true);const done=await read(admin.db,'dsrCashRequests/'+rid);assert.equal(done.receivedAmount,14940000);assert.equal(done.status,'received');assert.equal((await read(admin.db,'staffCashAccounts/'+sales.profile.uid)).balance,0);assert.equal((await read(admin.db,'cashAccounts/cash')).balance,15063400);assert.equal((await read(admin.db,'entries/'+eid)).amount,14940000);
+});
+test('partial receipts reject reserved funds and forged progress; concurrent receivers cannot spend the same request twice',async()=>{
+ const {admin,sales,id}=await setup(),accountant=await client('accountant'),date='2026-12-05',rid=prefix+'partial-concurrent',entry={...receipt(sales,id,'cash',100000),date,status:'approved' as const};const {id:eid,...body}=entry;await seed('entries/'+eid,body);
+ await seed('staffCashAccounts/'+sales.profile.uid,{balance:100000,pending:0,handoverReserved:90000});await seed('cashAccounts/cash',{balance:200000,pending:0});
+ const request:DSRCashRequest={id:rid,date,staffId:sales.profile.uid,staffName:recorderName(sales.profile),amount:100000,reportVersion:1,status:'pending',approvedBy:admin.profile.uid,approvedName:'Admin',approvedAt:''};const {id:_,...rbody}=request;await seed('dsrCashRequests/'+rid,rbody);
+ const receiptId='dsr-cash-'+rid+'-part-0';paths.add('cashHandovers/'+receiptId);paths.add('cashMovements/handover-'+receiptId);
+ await assert.rejects(answerDSRCash(admin.db,admin.profile,request,true,20000),/currently with|reserved/);
+ await assert.rejects(updateDoc(doc(admin.db,'dsrCashRequests',rid),{status:'received',receivedAmount:100000,lastReceiptId:receiptId,receivedBy:admin.profile.uid,receivedName:recorderName(admin.profile),receivedAt:serverTimestamp()}),denied);
+ await seed('staffCashAccounts/'+sales.profile.uid,{balance:100000,pending:0,handoverReserved:0});
+ await disableNetwork(accountant.db);try{await assert.rejects(answerDSRCash(accountant.db,accountant.profile,request,true,40000));}finally{await enableNetwork(accountant.db);}
+ const results=await Promise.allSettled([answerDSRCash(admin.db,admin.profile,request,true,40000),answerDSRCash(accountant.db,accountant.profile,request,true,50000)]);assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
+ const saved=await read(admin.db,'dsrCashRequests/'+rid);assert.ok([40000,50000].includes(saved.receivedAmount));assert.equal((await read(admin.db,'staffCashAccounts/'+sales.profile.uid)).balance,100000-saved.receivedAmount);assert.equal((await read(admin.db,'cashAccounts/cash')).balance,200000+saved.receivedAmount);
+});
 test('forwarded DSR requests close only with a cleared sender and accepted staff transfer, without changing money',async()=>{
  const admin=await client(),hassan=await client('zic-salesperson'),requestId=prefix+'forwarded',transferId=prefix+'forwarding';
  const row={id:requestId,date:today(),staffId:hassan.profile.uid,staffName:'Hassan',amount:850000,reportVersion:1,status:'pending',approvedBy:admin.profile.uid,approvedName:'Admin',approvedAt:''} as DSRCashRequest;

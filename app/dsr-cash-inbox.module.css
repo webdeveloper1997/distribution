@@ -1,0 +1,5 @@
+.totals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0;padding:12px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.totals dt{font-size:11px;color:var(--muted);margin-bottom:6px}
+.totals dd{margin:0;font-size:14px;font-weight:700;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.received{color:#27714c}.remaining{color:var(--red)}
+.preview{display:flex;justify-content:space-between;gap:12px;padding:14px;background:#edf3e8;border-radius:12px;font-size:13px}.preview strong{white-space:nowrap}

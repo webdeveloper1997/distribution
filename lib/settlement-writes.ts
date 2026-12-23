@@ -76,6 +76,8 @@ export async function approveDay(db:Firestore,profile:AccountProfile,date:string
   const snapshotIds=new Set(handovers.map(h=>h.id));
   for(const [index,old] of previous.entries()){
    const record=old.data(),receipt=previousReceipts[index].data();
+   const receivedInSnapshot=handovers.filter(h=>h.dsrRequestId===old.id).reduce((sum,h)=>sum+h.amount,0);
+   if((record?.receivedAmount??receipt?.amount??0)>receivedInSnapshot)throw Error('A partial cash receipt was just confirmed. Wait for the DSR to sync and retry.');
    if(receipt&&!snapshotIds.has('dsr-cash-'+old.id))throw Error('A cash receipt was just confirmed. Wait for the DSR to sync and retry.');
    if(record&&['pending','not-received'].includes(record.status)){
     tx.update(old.ref,receipt?{status:'received',receivedBy:receipt.createdBy,receivedName:receipt.createdName,receivedAt:receipt.createdAt}:{status:'superseded'});

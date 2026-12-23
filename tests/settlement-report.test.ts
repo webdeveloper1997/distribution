@@ -15,6 +15,13 @@ test('multi-page PDF writes correct binary lengths and cross-reference offsets',
 test('external and unclassified historical expenses do not enter an approved DSR export',()=>{const f=fixture(),outside={...f.expenses[0],id:'external',origin:'expenses' as const,amount:999999,status:'pending' as const},legacy={...f.expenses[0],id:'legacy',origin:undefined,amount:888888,status:'pending' as const},out=makeDailyReport(f.report,f.entries,new Map([['shop',retailer]]),[...f.expenses,outside,legacy],f.handovers,[]);assert.equal(out.expenses.length,3);assert.equal(out.totals.expenses,8000);assert.equal(out.cash.netCollected,63000);});
 
 import {withConfirmedCash} from '../lib/published-dsr';
+test('partial receipts reduce awaiting cash once, preserve the approved snapshot, and later complete it',()=>{
+ const f=fixture(),out=makeDailyReport(f.report,f.entries,new Map([['shop',retailer]]),f.expenses,f.handovers,[]),snapshot={...out,cash:{...out.cash,awaitingReceipt:14940000}};
+ const row={id:'partial',date:out.date,reportVersion:out.version,amount:14940000,receivedAmount:14090000,staffId:'t',staffName:'Tajammul',status:'pending' as const,approvedName:'Muhammad',approvedBy:'a',approvedAt:'',receivedBy:'i',receivedName:'Imran',receivedAt:''};
+ const partial=withConfirmedCash(snapshot,[row,row]);assert.equal(partial.cash.awaitingReceipt,850000);assert.equal(partial.cash.handedOver,snapshot.cash.handedOver+14090000);assert.equal(partial.cash.companyMovement,snapshot.cash.companyMovement+14090000);assert.deepEqual(withConfirmedCash(partial,[row]),partial);assert.deepEqual(partial.accounts,snapshot.accounts);
+ const full=withConfirmedCash(partial,[{...row,status:'received',receivedAmount:14940000}]);assert.equal(full.cash.awaitingReceipt,0);assert.equal(full.cash.handedOver,snapshot.cash.handedOver+14940000);assert.deepEqual(withConfirmedCash(full,[{...row,status:'received',receivedAmount:14940000}]),full);
+ const forwarded=withConfirmedCash(partial,[{...row,status:'forwarded'}]);assert.equal(forwarded.cash.awaitingReceipt,0);assert.equal(forwarded.cash.companyMovement,partial.cash.companyMovement);
+});
 test('forwarded staff cash closes awaiting receipt without posting company cash and is idempotent',()=>{
  const f=fixture(),out=makeDailyReport(f.report,f.entries,new Map([['shop',retailer]]),f.expenses,f.handovers,[]),snapshot={...out,cash:{...out.cash,awaitingReceipt:850000}};
  const row={id:'forwarded',date:out.date,reportVersion:out.version,amount:850000,staffId:'h',staffName:'Hassan',status:'forwarded' as const,approvedName:'Muhammad',approvedBy:'a',approvedAt:''};

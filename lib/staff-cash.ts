@@ -33,7 +33,8 @@ async function writeStaffCash(db:Firestore,uid:string,input:HandoverInput,day?:D
  await runTransaction(db,async tx=>{const ref=doc(db,'cashHandovers',input.id),staffRef=doc(db,'staffCashAccounts',input.staffId),cashRef=doc(db,'cashAccounts','cash'),[existing,staff]=await Promise.all([tx.get(ref),tx.get(staffRef)]);if(existing.exists()){const old=existing.data()!;if(old.staffId===input.staffId&&old.amount===input.amount&&old.date===input.date&&old.note===receiptNote)return;throw Error('This handover reference was already used.');}
   if(request){
    const requested=doc(db,'dsrCashRequests',request.id),current=(await tx.get(requested)).data();
-   if(!current||!['pending','not-received'].includes(current.status)||current.amount!==input.amount||current.date!==input.date||current.staffId!==input.staffId)throw Error('This cash request has changed. Refresh Cash handovers.');
+   if(input.id!=='dsr-cash-'+request.id&&(await tx.get(doc(db,'cashHandovers','dsr-cash-'+request.id))).exists())throw Error('This cash request already has a full receipt. Refresh Cash handovers.');
+   if(!current||!['pending','not-received'].includes(current.status)||current.amount!==request.amount||(current.receivedAmount??0)!==(request.receivedAmount??0)||current.date!==input.date||current.staffId!==input.staffId||input.amount<=0||input.amount>current.amount-(current.receivedAmount??0))throw Error('This cash request has changed. Refresh Cash handovers.');
   }
   if(day){
    if(walletStamp(staff.data()??{})!==day.walletStamp)throw Error('Staff cash changed. Reopen this DSR cash step and try again.');
@@ -42,6 +43,7 @@ async function writeStaffCash(db:Firestore,uid:string,input:HandoverInput,day?:D
    const available=Math.max(0,(staff.data()?.balance??0)+(request?0:staff.data()?.pending??0)-(staff.data()?.handoverReserved??0));
    if(input.amount>available)throw Error('Only Rs '+money(available)+' is currently with this staff member. Check earlier handovers before receiving cash again.');
   }if((staff.data()?.handoverReserved??0)>0&&input.amount>(staff.data()?.balance??0)+(staff.data()?.pending??0)-(staff.data()?.handoverReserved??0))throw Error('Some cash is reserved for an unconfirmed staff handover. Resolve that handover first.');if(input.amount!==(day?.expected??staff.data()?.balance??0)&&!input.note.trim())throw Error('Explain the shortage or excess cash received.');
+  if(request){const total=(request.receivedAmount??0)+input.amount;tx.update(doc(db,'dsrCashRequests',request.id),{receivedAmount:total,status:total===request.amount?'received':'pending',lastReceiptId:input.id,receivedBy:uid,receivedName:input.createdName,receivedAt:serverTimestamp()});}
   for(const [account,amount] of [[staffRef,-input.amount],[cashRef,input.amount]] as const)tx.set(account,{balance:increment(amount),pending:increment(0),operationKind:'handover',operationId:input.id,updatedBy:uid,updatedAt:serverTimestamp()},{merge:true});const {id:_,...data}=input;tx.set(ref,{...data,...(request?{dsrRequestId:request.id}:{}),note:receiptNote,createdBy:uid,createdAt:serverTimestamp()});tx.set(doc(db,'cashMovements','handover-'+input.id),{kind:'staff-handover',account:'cash',amount:input.amount,note:input.staffName+(receiptNote?' · '+receiptNote:''),date:input.date,createdBy:uid,createdAt:serverTimestamp(),handoverId:input.id});
  });
 }

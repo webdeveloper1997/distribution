@@ -475,16 +475,32 @@ service cloud.firestore {
    allow update: if accountActivityOwner() && expenseReviewFields(resource.data,request.resource.data,request.auth.uid,request.time)
     && expenseMarked(resource.data,request.resource.data,id);
   }
+  function dsrReceiptFields(before,next,data,id,uid,name,time) {
+   return data.keys().hasOnly(['date','staffId','staffName','amount','note','createdBy','createdName','createdAt','dsrRequestId'])
+    && data.createdBy == uid && data.createdName == name && data.createdAt == time
+    && data.note == 'Verified on DSR · '+data.date
+    && before.status in ['pending','not-received']
+    && data.staffId == before.staffId && data.staffName == before.staffName && data.date == before.date
+    && data.amount is int && data.amount > 0 && data.amount <= before.amount-before.get('receivedAmount',0)
+    && ((id == 'dsr-cash-'+data.dsrRequestId && data.amount == before.amount && before.get('receivedAmount',0) == 0)
+     || (id == 'dsr-cash-'+data.dsrRequestId+'-part-'+string(before.get('receivedAmount',0))
+      && next.get('lastReceiptId','') == id && next.receivedAmount == before.get('receivedAmount',0)+data.amount));
+  }
   function validDsrCashReceipt(id,data) {
    let path=businessPath('dsrCashRequests',data.dsrRequestId);
-   let before=get(path).data;
    let previous=staffBefore(data.staffId);
-   return data.keys().hasOnly(['date','staffId','staffName','amount','note','createdBy','createdName','createdAt','dsrRequestId'])
-    && data.createdBy == request.auth.uid && data.createdName == currentRecorderName() && data.createdAt == request.time
-    && data.note == 'Verified on DSR · '+data.date
-    && id == 'dsr-cash-'+data.dsrRequestId && before.status in ['pending','not-received']
-    && data.staffId == before.staffId && data.staffName == before.staffName && data.amount == before.amount && data.date == before.date
+   return dsrReceiptFields(get(path).data,getAfter(path).data,data,id,request.auth.uid,currentRecorderName(),request.time)
+    && (id == 'dsr-cash-'+data.dsrRequestId || !exists(businessPath('cashHandovers','dsr-cash-'+data.dsrRequestId)))
     && previous.get('balance',0)-previous.get('handoverReserved',0) >= data.amount;
+  }
+  function partialCashFields(before,next,receipt,id,uid,name,time) {
+   return before.status in ['pending','not-received']
+    && next.diff(before).affectedKeys().hasOnly(['status','receivedAmount','lastReceiptId','receivedBy','receivedName','receivedAt'])
+    && next.receivedAmount is int && next.receivedAmount > before.get('receivedAmount',0) && next.receivedAmount <= before.amount
+    && next.status == (next.receivedAmount == before.amount?'received':'pending')
+    && next.receivedBy == uid && next.receivedName == name && next.receivedAt == time
+    && receipt.dsrRequestId == id && receipt.staffId == before.staffId && receipt.date == before.date
+    && receipt.amount == next.receivedAmount-before.get('receivedAmount',0) && receipt.createdBy == uid && receipt.createdAt == time;
   }
   function dsrRequestCreated(data,report,id,uid,time) {
    return data.keys().hasOnly(['date','staffId','staffName','amount','reportVersion','status','approvedBy','approvedName','approvedAt'])
@@ -503,6 +519,7 @@ service cloud.firestore {
   }
   match /dsrCashRequests/{id} {
    allow read: if member(false);
+   allow update: if administrator() && partialCashFields(resource.data,request.resource.data,getAfter(businessPath('cashHandovers',request.resource.data.lastReceiptId)).data,id,request.auth.uid,currentRecorderName(),request.time);
    allow update: if administrator()
     && !exists(businessPath('cashHandovers','dsr-cash-'+id))
     && forwardedCashFields(resource.data,request.resource.data,staffBefore(resource.data.staffId),get(businessPath('staffCashTransfers',request.resource.data.forwardedTransferId)).data,request.auth.uid,request.time);
@@ -514,6 +531,7 @@ service cloud.firestore {
    }
    allow update: if request.resource.data.status == 'received' && administrator()
     && resource.data.status in ['pending','not-received']
+    && resource.data.get('receivedAmount',0) == 0
     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','receivedBy','receivedName','receivedAt'])
     && receiptAcknowledged(request.resource.data,id);
    allow update: if request.resource.data.status != 'received' && administrator() && (request.resource.data.status == 'not-received' || accountActivityOwner()) && resource.data.status in ['pending','not-received'] && (
@@ -2042,17 +2060,14 @@ service cloud.firestore {
   }
   function validDsrCashReceipt(id,data) {
    let path=businessPath('dsrCashRequests',data.dsrRequestId);
-   let before=get(path).data;
    let previous=staffBefore(data.staffId);
-   return data.keys().hasOnly(['date','staffId','staffName','amount','note','createdBy','createdName','createdAt','dsrRequestId'])
-    && data.createdBy == request.auth.uid && data.createdName == currentRecorderName() && data.createdAt == request.time
-    && data.note == 'Verified on DSR · '+data.date
-    && id == 'dsr-cash-'+data.dsrRequestId && before.status in ['pending','not-received']
-    && data.staffId == before.staffId && data.staffName == before.staffName && data.amount == before.amount && data.date == before.date
+   return dsrReceiptFields(get(path).data,getAfter(path).data,data,id,request.auth.uid,currentRecorderName(),request.time)
+    && (id == 'dsr-cash-'+data.dsrRequestId || !exists(businessPath('cashHandovers','dsr-cash-'+data.dsrRequestId)))
     && previous.get('balance',0)-previous.get('handoverReserved',0) >= data.amount;
   }
   match /dsrCashRequests/{id} {
    allow read: if testMember();
+   allow update: if testAdministrator() && partialCashFields(resource.data,request.resource.data,getAfter(businessPath('cashHandovers',request.resource.data.lastReceiptId)).data,id,request.auth.uid,currentRecorderName(),request.time);
    allow update: if testChecked(administrator()
     && !exists(businessPath('cashHandovers','dsr-cash-'+id))
     && forwardedCashFields(resource.data,request.resource.data,staffBefore(resource.data.staffId),get(businessPath('staffCashTransfers',request.resource.data.forwardedTransferId)).data,request.auth.uid,request.time));
@@ -2064,6 +2079,7 @@ service cloud.firestore {
    }
    allow update: if testChecked(request.resource.data.status == 'received' && administrator()
     && resource.data.status in ['pending','not-received']
+    && resource.data.get('receivedAmount',0) == 0
     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','receivedBy','receivedName','receivedAt'])
     && receiptAcknowledged(request.resource.data,id));
    allow update: if testChecked(request.resource.data.status != 'received' && administrator() && (request.resource.data.status == 'not-received' || accountActivityOwner()) && resource.data.status in ['pending','not-received'] && (
