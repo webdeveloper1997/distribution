@@ -4,7 +4,8 @@ import {useEffect,useRef,useState} from 'react';
 import {collection,onSnapshot} from '@/lib/firestore';
 import {db} from '@/lib/firebase';
 import {money} from '@/lib/ledger';
-import {answerDSRCash,type DSRCashRequest} from '@/lib/dsr-cash-requests';
+import {answerDSRCash,closeForwardedCashRequest,type DSRCashRequest} from '@/lib/dsr-cash-requests';
+import type {StaffTransfer} from '@/lib/staff-transfers';
 import CashHandoverCard from './cash-handover-card';
 import {handoverTime} from '@/lib/handover-order';
 import {useAccount} from './auth-gate';
@@ -16,11 +17,24 @@ export function useDSRCashCards(enabled:boolean){
  const [selected,setSelected]=useState<{row:DSRCashRequest;approve:boolean}|null>(null),[busy,setBusy]=useState(false),[attempt,setAttempt]=useState(0);
  const saving=useRef(false);
  const [available,setAvailable]=useState<Record<string,number>>({});
+ const [cleared,setCleared]=useState<string[]>([]),[transfers,setTransfers]=useState<StaffTransfer[]>([]);
  useEffect(()=>{
-  setAvailable({});
+  setTransfers([]);if(!enabled)return;
+  return onSnapshot(collection(db,'staffCashTransfers'),{includeMetadataChanges:true},s=>setTransfers(s.metadata.fromCache||s.metadata.hasPendingWrites?[]:s.docs.map(d=>({...d.data(),id:d.id}) as StaffTransfer)),()=>setTransfers([]));
+ },[scope,enabled]);
+ useEffect(()=>{
+  if(!enabled||!ready||offline)return;
+  for(const row of rows)if(['pending','not-received'].includes(row.status)&&cleared.includes(row.staffId)){
+   const transfer=transfers.find(t=>t.senderId===row.staffId&&t.status==='received'&&t.recipientKind==='staff');
+   if(transfer)void closeForwardedCashRequest(db,profile.uid,row,transfer).catch(()=>setError('Could not reconcile forwarded cash requests. Reopen Cash handovers to retry.'));
+  }
+ },[scope,enabled,ready,offline,rows,cleared,transfers,profile.uid]);
+ useEffect(()=>{
+  setAvailable({});setCleared([]);
   if(!enabled)return;
   return onSnapshot(collection(db,'staffCashAccounts'),{includeMetadataChanges:true},snapshot=>{
-   if(snapshot.metadata.fromCache||snapshot.metadata.hasPendingWrites){setAvailable({});return;}
+   if(snapshot.metadata.fromCache||snapshot.metadata.hasPendingWrites){setAvailable({});setCleared([]);return;}
+   setCleared(snapshot.docs.filter(d=>d.data().balance===0&&d.data().pending===0&&(d.data().handoverReserved??0)===0).map(d=>d.id));
    setAvailable(Object.fromEntries(snapshot.docs.map(d=>[d.id,Math.max(0,(d.data().balance??0)-(d.data().handoverReserved??0))])));
   },()=>setAvailable({}));
  },[scope,enabled,attempt]);
@@ -29,7 +43,7 @@ export function useDSRCashCards(enabled:boolean){
   if(!enabled)return;
   return onSnapshot(collection(db,'dsrCashRequests'),{includeMetadataChanges:true},snapshot=>{
    setReady(!snapshot.metadata.fromCache&&!snapshot.metadata.hasPendingWrites);
-   setRows(snapshot.docs.map(d=>({...d.data(),id:d.id}) as DSRCashRequest).filter(row=>row.status!=='superseded'));
+   setRows(snapshot.docs.map(d=>({...d.data(),id:d.id}) as DSRCashRequest).filter(row=>!['superseded','forwarded'].includes(row.status)));
   },()=>{setReady(false);setError('Could not load DSR cash requests.');});
  },[scope,enabled,attempt]);
  async function answer(received:boolean){

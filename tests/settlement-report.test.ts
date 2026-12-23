@@ -15,6 +15,12 @@ test('multi-page PDF writes correct binary lengths and cross-reference offsets',
 test('external and unclassified historical expenses do not enter an approved DSR export',()=>{const f=fixture(),outside={...f.expenses[0],id:'external',origin:'expenses' as const,amount:999999,status:'pending' as const},legacy={...f.expenses[0],id:'legacy',origin:undefined,amount:888888,status:'pending' as const},out=makeDailyReport(f.report,f.entries,new Map([['shop',retailer]]),[...f.expenses,outside,legacy],f.handovers,[]);assert.equal(out.expenses.length,3);assert.equal(out.totals.expenses,8000);assert.equal(out.cash.netCollected,63000);});
 
 import {withConfirmedCash} from '../lib/published-dsr';
+test('forwarded staff cash closes awaiting receipt without posting company cash and is idempotent',()=>{
+ const f=fixture(),out=makeDailyReport(f.report,f.entries,new Map([['shop',retailer]]),f.expenses,f.handovers,[]),snapshot={...out,cash:{...out.cash,awaitingReceipt:850000}};
+ const row={id:'forwarded',date:out.date,reportVersion:out.version,amount:850000,staffId:'h',staffName:'Hassan',status:'forwarded' as const,approvedName:'Muhammad',approvedBy:'a',approvedAt:''};
+ const updated=withConfirmedCash(snapshot,[row,row]);
+ assert.equal(updated.cash.awaitingReceipt,0);assert.equal(updated.cash.companyMovement,snapshot.cash.companyMovement);assert.equal(updated.cash.handedOver,snapshot.cash.handedOver);assert.deepEqual(updated.handovers,snapshot.handovers);assert.deepEqual(withConfirmedCash(updated,[row]),updated);
+});
 test('all viewers retain the approved report while confirmed cash moves from awaiting receipt to handed over exactly once',()=>{
  const f=fixture(),out=makeDailyReport(f.report,f.entries,new Map([['shop',retailer]]),f.expenses,f.handovers,[]);
  const snapshot={...out,cash:{...out.cash,awaitingReceipt:12000}};

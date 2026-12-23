@@ -1,4 +1,18 @@
 import {writeStaffTransfer} from '../lib/staff-transfer-writes';
+import {closeForwardedCashRequest,type DSRCashRequest} from '../lib/dsr-cash-requests';
+test('forwarded DSR requests close only with a cleared sender and accepted staff transfer, without changing money',async()=>{
+ const admin=await client(),hassan=await client('zic-salesperson'),requestId=prefix+'forwarded',transferId=prefix+'forwarding';
+ const row={id:requestId,date:today(),staffId:hassan.profile.uid,staffName:'Hassan',amount:850000,reportVersion:1,status:'pending',approvedBy:admin.profile.uid,approvedName:'Admin',approvedAt:''} as DSRCashRequest;
+ const transfer={id:transferId,senderId:hassan.profile.uid,recipientId:'tajammul',recipientKind:'staff',status:'received',amount:850000} as StaffTransfer;
+ const {id:_,...body}=row;await seed('dsrCashRequests/'+requestId,body);await seed('staffCashTransfers/'+transferId,transfer);
+ await remember('staffCashAccounts/'+hassan.profile.uid);await seed('staffCashAccounts/'+hassan.profile.uid,{balance:1,pending:0,handoverReserved:0});
+ await closeForwardedCashRequest(admin.db,admin.profile.uid,row,transfer);assert.equal((await read(admin.db,'dsrCashRequests/'+requestId)).status,'pending');
+ await assert.rejects(updateDoc(doc(admin.db,'dsrCashRequests',requestId),{status:'forwarded',forwardedBy:admin.profile.uid,forwardedAt:serverTimestamp(),forwardedTransferId:transferId}),denied);
+ await seed('staffCashAccounts/'+hassan.profile.uid,{balance:0,pending:0,handoverReserved:0});
+ await assert.rejects(updateDoc(doc(hassan.db,'dsrCashRequests',requestId),{status:'forwarded',forwardedBy:hassan.profile.uid,forwardedAt:serverTimestamp(),forwardedTransferId:transferId}),denied);
+ const before=await read(admin.db,'cashAccounts/cash');await closeForwardedCashRequest(admin.db,admin.profile.uid,row,transfer);await closeForwardedCashRequest(admin.db,admin.profile.uid,row,transfer);
+ assert.equal((await read(admin.db,'dsrCashRequests/'+requestId)).status,'forwarded');assert.deepEqual(await read(admin.db,'cashAccounts/cash'),before);assert.equal((await read(admin.db,'staffCashAccounts/'+hassan.profile.uid)).balance,0);assert.equal(await read(admin.db,'cashHandovers/dsr-cash-'+requestId),null);
+});
 import {staffTransferQueries} from '../lib/staff-transfer-queries';
 import type {StaffTransfer} from '../lib/staff-transfers';
 import {addDays} from '../lib/ledger';

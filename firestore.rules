@@ -494,8 +494,18 @@ service cloud.firestore {
     && report.approvedBy == uid && data.approvedBy == uid && report.approvedName == data.approvedName
     && report.cashRequests.get(id,0) == data.amount;
   }
+  function forwardedCashFields(before,next,wallet,transfer,uid,time) {
+   return before.status in ['pending','not-received'] && next.status == 'forwarded'
+    && next.diff(before).affectedKeys().hasOnly(['status','forwardedTransferId','forwardedBy','forwardedAt'])
+    && next.forwardedBy == uid && next.forwardedAt == time
+    && wallet.get('balance',-1) == 0 && wallet.get('pending',-1) == 0 && wallet.get('handoverReserved',0) == 0
+    && transfer.status == 'received' && transfer.senderId == before.staffId && transfer.recipientKind == 'staff';
+  }
   match /dsrCashRequests/{id} {
    allow read: if member(false);
+   allow update: if administrator()
+    && !exists(businessPath('cashHandovers','dsr-cash-'+id))
+    && forwardedCashFields(resource.data,request.resource.data,staffBefore(resource.data.staffId),get(businessPath('staffCashTransfers',request.resource.data.forwardedTransferId)).data,request.auth.uid,request.time);
    allow create: if accountActivityOwner() && dsrRequestCreated(request.resource.data,getAfter(businessPath('settlementReports',request.resource.data.date)).data,id,request.auth.uid,request.time)
     && get(businessPath('staffDirectory',request.resource.data.staffId)).data.name == request.resource.data.staffName;
    function receiptAcknowledged(next,id) {
@@ -2043,6 +2053,9 @@ service cloud.firestore {
   }
   match /dsrCashRequests/{id} {
    allow read: if testMember();
+   allow update: if testChecked(administrator()
+    && !exists(businessPath('cashHandovers','dsr-cash-'+id))
+    && forwardedCashFields(resource.data,request.resource.data,staffBefore(resource.data.staffId),get(businessPath('staffCashTransfers',request.resource.data.forwardedTransferId)).data,request.auth.uid,request.time));
    allow create: if testAccountOwner() && dsrRequestCreated(request.resource.data,getAfter(businessPath('settlementReports',request.resource.data.date)).data,id,request.auth.uid,request.time)
     && get(businessPath('staffDirectory',request.resource.data.staffId)).data.name == request.resource.data.staffName;
    function receiptAcknowledged(next,id) {
