@@ -4,6 +4,7 @@ type Row={id:string;[key:string]:any};
 type Ref={name:string;id?:string;constraints?:any[]};
 const env=globalThis as any;
 export const db={};
+export function isScopedTestDatabase(){return false;}
 export function requireUserId(){if(!state.userId)throw Error('Sign in before saving changes.');return state.userId;}
 export const state={collections:{} as Record<string,Row[]>,reads:[] as {name:string;size:number;constraints:any[]}[],subscriptions:[] as Ref[],pending:false,failNext:false,userId:'qa-admin' as string|null,beforeRead:undefined as undefined|(()=>Promise<void>)};
 const listeners=new Set<{ref:Ref;fn:(snapshot:any)=>void}>();

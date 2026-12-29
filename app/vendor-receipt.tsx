@@ -9,8 +9,10 @@ import {loadPrinterConfig} from '@/lib/printing/config';
 import {previewText,type PrintDocument} from '@/lib/printing/formatter';
 import {androidDevice,browserPrint,createPrintLauncher} from '@/lib/printing/rawbt';
 import {escpos} from '@/lib/printing/escpos';
+import {renderReceiptCanvas} from '@/lib/receipt-image';
+import {vendorInvoiceModel,type VendorReceiptRecord} from '@/lib/vendor-invoice';
 
-export type VendorReceiptData={kind:'purchase'|'payment';number:string;date:string;amount:number;items:TradeLine[];payment:string;account:string;note:string;balanceAfter:number;advanceAppliedPaisa?:number};
+export type VendorReceiptData=VendorReceiptRecord;
 function vendorDocument(row:VendorReceiptData,name:string,testing:boolean):PrintDocument{
  const title=row.kind==='purchase'?'Purchase invoice':'Vendor payment receipt';
  const lines=[{text:'Chaudhary Traders',bold:true},{text:title,bold:true},...(testing?[{text:'TEST DOCUMENT'}]:[]),{text:'Vendor: '+name,bold:true},{text:row.number},{text:row.date}];
@@ -26,6 +28,15 @@ export default function VendorReceipt({row,name}:{row:VendorReceiptData;name:str
  const canvas=useRef<HTMLCanvasElement>(null),launcher=useRef(createPrintLauncher()),[file,setFile]=useState<File|null>(null),[error,setError]=useState('');
  useEffect(()=>{
   const sheet=canvas.current,ctx=sheet?.getContext('2d');if(!sheet||!ctx)return;let active=true;
+  setFile(null);setError('');
+  if(row.kind==='purchase'){
+   const model=vendorInvoiceModel(row,name);
+   void renderReceiptCanvas(model.entry,model.party,row.balanceAfter,!!testing,undefined,undefined,model.presentation).then(rendered=>{
+    if(!active)return;sheet.width=rendered.width;sheet.height=rendered.height;ctx.drawImage(rendered,0,0);
+    sheet.toBlob(blob=>{if(active&&blob)setFile(new File([blob],row.number+'.png',{type:'image/png'}));},'image/png');
+   }).catch(reason=>{if(active)setError((reason as Error).message);});
+   return()=>{active=false;};
+  }
   const rows:{text:string;bold:boolean}[]=[];
   for(const line of documentModel.lines){
    ctx.font=(line.bold?'bold ':'')+'28px sans-serif';let text='';
@@ -39,7 +50,7 @@ export default function VendorReceipt({row,name}:{row:VendorReceiptData;name:str
   rows.forEach((line,i)=>{ctx.font=(line.bold?'bold ':'')+'28px sans-serif';ctx.fillStyle=i<2?'white':'#193e34';ctx.fillText(line.text,36,52+i*44);});
   sheet.toBlob(blob=>{if(active&&blob)setFile(new File([blob],row.number+'.png',{type:'image/png'}));},'image/png');
   return()=>{active=false;};
- },[documentModel,row.number]);
+ },[documentModel,row,name,testing]);
  return <div className="vendor-receipt"><canvas ref={canvas} role="img" aria-label={documentModel.lines.map(l=>l.text).join('. ')} style={{width:'100%',height:'auto'}}/><button className="primary full" disabled={!file} onClick={async()=>{
   if(!file)return;try{if(navigator.canShare?.({files:[file]}))await navigator.share({files:[file],title:documentModel.title});else{const url=URL.createObjectURL(file),link=document.createElement('a');link.href=url;link.download=file.name;link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);}}catch(e){if((e as Error).name!=='AbortError')setError((e as Error).message);}
  }}>Share vendor receipt image</button><button className="secondary full" onClick={()=>{try{const cfg=loadPrinterConfig(scope);if(androidDevice(navigator.userAgent)&&cfg.enabled)launcher.current(escpos(documentModel,cfg.columns,cfg.textScale),{android:true,launch:url=>location.assign(url)});else browserPrint(previewText(documentModel,cfg.columns),cfg.columns);}catch(e){setError((e as Error).message);}}}>Print receipt</button>{error&&<p role="alert">{error}</p>}</div>;
