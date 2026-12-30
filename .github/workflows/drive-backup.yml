@@ -2,6 +2,11 @@ name: Firestore backup to Google Drive
 
 on:
   workflow_dispatch:
+    inputs:
+      drive_probe:
+        description: Test Drive conditional updates using a disposable file only
+        type: boolean
+        default: false
   schedule:
     # 02:00 Pakistan time, with potential GitHub scheduling delays.
     - cron: '0 21 * * *'
@@ -26,6 +31,7 @@ jobs:
           python-version: '3.12'
       - run: pip install 'google-auth==2.40.3' 'requests==2.32.4'
       - name: Create and verify backup
+        if: ${{ inputs.drive_probe != true }}
         env:
           FIRESTORE_BACKUP_SERVICE_ACCOUNT: ${{ secrets.FIRESTORE_BACKUP_SERVICE_ACCOUNT }}
           DRIVE_BACKUP_REFRESH_TOKEN: ${{ secrets.DRIVE_BACKUP_REFRESH_TOKEN }}
@@ -34,3 +40,11 @@ jobs:
           DRIVE_BACKUP_FOLDER_ID: ${{ secrets.DRIVE_BACKUP_FOLDER_ID }}
           BACKUP_RETENTION_ENABLED: 'true'
         run: python scripts/drive-backup.py
+      - name: Verify Drive checkpoint protocol
+        if: ${{ inputs.drive_probe == true }}
+        env:
+          DRIVE_BACKUP_REFRESH_TOKEN: ${{ secrets.DRIVE_BACKUP_REFRESH_TOKEN }}
+          DRIVE_BACKUP_CLIENT_ID: ${{ secrets.DRIVE_BACKUP_CLIENT_ID }}
+          DRIVE_BACKUP_CLIENT_SECRET: ${{ secrets.DRIVE_BACKUP_CLIENT_SECRET }}
+          DRIVE_BACKUP_FOLDER_ID: ${{ secrets.DRIVE_BACKUP_FOLDER_ID }}
+        run: python scripts/incremental-drive-probe.py
