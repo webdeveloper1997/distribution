@@ -30,3 +30,11 @@ Use `python3 tests/incremental-format.test.py`, `python3 tests/incremental-reade
 The incremental retention planner preserves the complete ancestry of every supplied verified checkpoint, including baselines older than seven days. It fails closed on missing parents, cycles, duplicate IDs and unexpected ownership. It only proposes orphan cleanup after seven days; it performs no Drive operations. Four tests cover these cases. It is not connected to scheduled retention.
 
 `scripts/incremental-drive-store.py` implements Drive upload, download, checkpoint reads and conditional checkpoint writes. It rejects missing ETags, verifies upload size and checksum, and uses distinct `ctIncremental=v1` metadata. Six transport tests cover these contracts. Conditional updates have not been verified against the live Drive API; no checkpoint or scheduled job uses this adapter yet.
+
+## Live Drive integration findings
+
+The mutable checkpoint probe failed in Actions run 52779030387: Drive's media download response did not include the ETag required by the adapter. The disposable file was deleted and existing backups were untouched. Do not use the earlier mutable-head publication path in production.
+
+The replacement uses immutable archives and the existing `firestore-drive-backup` concurrency group to serialize all backup writers. Recovery downloads the inventory, validates checksums and parent links, tolerates identical duplicate uploads and rejects forks or missing ancestors. An interrupted job after upload is recovered from the published chain without a mutable head file. Five isolated recovery tests pass. The new `ImmutableDriveStore` passed a live upload/download/inventory test in Actions run 52779487080; its disposable folder was removed. This live test establishes the transport, not complete Firestore capture or a scheduled incremental backup.
+
+The schedule still runs the original full backup. Only a manual `drive_probe=true` dispatch runs the isolated transport test. Do not remove the full backup until write capture is fully enforced and a real baseline-plus-increment restore is verified.

@@ -47,10 +47,11 @@ def recover(baseline, objects):
             path, manifest, changes = by_hash[child]
             # Reuses full checksum, timestamp and marker monotonicity validation.
             chain.append(child)
-            verified = fmt.verify_dirty_chain(baseline, [by_hash[h][0] for h in chain])
-            current, time, versions = verified['lastHash'], verified['readTime'], verified['markerVersions']
+            current = child
         if len(chain) != len(by_hash):
             raise ValueError('Missing parent or disconnected backup chain')
+        verified = fmt.verify_dirty_chain(baseline, [by_hash[h][0] for h in chain])
+        current, time, versions = verified['lastHash'], verified['readTime'], verified['markerVersions']
         return {'project': project, 'sha256': current, 'readTime': time,
                 'markerVersions': versions, 'increments': chain}
 
