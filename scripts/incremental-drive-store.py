@@ -63,3 +63,30 @@ class DriveStore:
         self.transport('PATCH', UPLOAD+urllib.parse.quote(self.checkpoint, safe='')+'?uploadType=media',
                        json.dumps(head, sort_keys=True, separators=(',', ':')).encode(),
                        {'Content-Type': 'application/json', 'If-Match': revision})
+
+
+class ImmutableDriveStore(DriveStore):
+    """Uses the same archive transport without a mutable checkpoint file."""
+    def __init__(self, access_token, folder_id, transport=None):
+        super().__init__(access_token, folder_id, 'unused-immutable-checkpoint', transport)
+
+    def inventory(self):
+        escaped = self.folder.replace('\\', '\\\\').replace("'", "\\'")
+        params = {'q': "'"+escaped+"' in parents and trashed = false and appProperties has { key='ctIncremental' and value='v1' }",
+                  'fields': 'nextPageToken,files(id)', 'pageSize': 100}
+        seen, result = set(), []
+        while True:
+            raw, _ = self.transport('GET', API.rstrip('/')+'?'+urllib.parse.urlencode(params))
+            page = json.loads(raw)
+            for item in page.get('files', []):
+                ident = item['id']
+                if ident in seen:
+                    raise ValueError('Duplicate archive in Drive inventory')
+                seen.add(ident)
+                result.append((ident, self.get_archive(ident)))
+            next_page = page.get('nextPageToken')
+            if not next_page:
+                return result
+            if next_page == params.get('pageToken'):
+                raise ValueError('Drive inventory pagination did not advance')
+            params['pageToken'] = next_page
