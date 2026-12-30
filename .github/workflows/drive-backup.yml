@@ -1,0 +1,33 @@
+name: Firestore backup to Google Drive
+
+# Enable the daily schedule after the first independent upload and restore test.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: firestore-drive-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - run: pip install 'google-auth==2.40.3' 'requests==2.32.4'
+      - name: Create and verify backup
+        env:
+          FIRESTORE_BACKUP_SERVICE_ACCOUNT: ${{ secrets.FIRESTORE_BACKUP_SERVICE_ACCOUNT }}
+          DRIVE_BACKUP_REFRESH_TOKEN: ${{ secrets.DRIVE_BACKUP_REFRESH_TOKEN }}
+          DRIVE_BACKUP_CLIENT_ID: ${{ secrets.DRIVE_BACKUP_CLIENT_ID }}
+          DRIVE_BACKUP_CLIENT_SECRET: ${{ secrets.DRIVE_BACKUP_CLIENT_SECRET }}
+          DRIVE_BACKUP_FOLDER_ID: ${{ secrets.DRIVE_BACKUP_FOLDER_ID }}
+        run: python scripts/drive-backup.py
