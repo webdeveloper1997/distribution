@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {initializeApp,deleteApp} from 'firebase/app';
 import {connectFirestoreEmulator,doc,getDoc,getDocs,collection,getFirestore,runTransaction,serverTimestamp,setDoc,writeBatch,terminate} from 'firebase/firestore';
 import {BackupJournalPaths,trackBackupWrites} from '../lib/backup-journal';
-import {runJournaledTransaction} from '../lib/backup-journal-writes';
+import {journaledAddDoc,journaledDeleteDoc,journaledSetDoc,journaledUpdateDoc,journaledWriteBatch,runJournaledTransaction} from '../lib/backup-journal-writes';
 
 const app=initializeApp({projectId:'demo-incremental',apiKey:'demo',appId:'demo'},'backup-journal-test');
 const db=getFirestore(app);
@@ -58,4 +58,39 @@ test('failed transaction publishes neither business changes nor a journal entry'
  const [cash,events]=await Promise.all([getDoc(doc(db,'cashAccounts','cash')),getDocs(collection(db,'backupJournal'))]);
  assert.equal(cash.data()?.balance,5);
  assert.equal(events.size,4);
+});
+
+test('experimental batch writes and deletes with one atomic journal entry',async()=>{
+ const batch=journaledWriteBatch(db);
+ const chained=batch.set(doc(db,'entries','batch-new'),{amount:25}).delete(doc(db,'entries','e1'));
+ assert.equal(chained,batch);
+ await chained.commit();
+ await assert.rejects(batch.commit(),/already been committed/);
+ const empty=journaledWriteBatch(db);
+ await empty.commit();
+ const [entry,deleted,events]=await Promise.all([
+  getDoc(doc(db,'entries','batch-new')),getDoc(doc(db,'entries','e1')),getDocs(collection(db,'backupJournal'))
+ ]);
+ assert.equal(entry.data()?.amount,25);
+ assert.equal(deleted.exists(),false);
+ assert.equal(events.size,5);
+ const item=events.docs.find(d=>d.data().paths.includes('entries/batch-new'));
+ assert.deepEqual(item?.data().paths,['entries/batch-new','entries/e1']);
+});
+
+test('experimental direct writes each journal their change and reject failed updates atomically',async()=>{
+ const ref=doc(db,'retailerTags','one');
+ await journaledSetDoc(ref,{name:'before'});
+ await journaledUpdateDoc(ref,{name:'after'});
+ await journaledDeleteDoc(ref);
+ const added=await journaledAddDoc(collection(db,'retailerTags'),{name:'new'});
+ await assert.rejects(journaledUpdateDoc(doc(db,'retailerTags','missing'),{name:'missing'}));
+ const [deleted,current,events]=await Promise.all([
+  getDoc(ref),getDoc(added),getDocs(collection(db,'backupJournal'))
+ ]);
+ assert.equal(deleted.exists(),false);
+ assert.equal(current.data()?.name,'new');
+ assert.equal(events.size,9);
+ assert.equal(events.docs.filter(d=>d.data().paths.includes('retailerTags/one')).length,3);
+ assert.ok(events.docs.some(d=>d.data().paths.includes('retailerTags/'+added.id)));
 });

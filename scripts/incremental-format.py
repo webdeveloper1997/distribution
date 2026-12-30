@@ -69,7 +69,7 @@ def normalize_batch_results(project, requested, responses, read_time):
     return result
 
 
-def build_increment(project, previous_hash, previous_time, read_time, documents, deleted):
+def build_increment(project, previous_hash, previous_time, read_time, documents, deleted, marker_versions=None):
     """Build a snapshot delta after a complete set of changed paths was found."""
     if len(previous_hash) != 64 or any(c not in '0123456789abcdef' for c in previous_hash):
         raise ValueError('Previous archive hash is invalid')
@@ -87,10 +87,21 @@ def build_increment(project, previous_hash, previous_time, read_time, documents,
             raise ValueError('Invalid document fields')
         if stamp(document['updateTime']) > stamp(read_time):
             raise ValueError('Document is newer than snapshot')
-    payload = canonical({'documents': items, 'deleted': tombstones})
+    changes = {'documents': items, 'deleted': tombstones}
+    if marker_versions is not None:
+        prefix = 'projects/' + project + '/databases/(default)/documents/backupDirty/'
+        if not isinstance(marker_versions, dict):
+            raise ValueError('Invalid marker-version map')
+        for name, version in marker_versions.items():
+            if not valid_path(name, project) or not name.startswith(prefix) or len(name[len(prefix):].split('/')) != 1 or stamp(version) > stamp(read_time):
+                raise ValueError('Invalid marker-version map')
+        changes['markerVersions'] = marker_versions
+    payload = canonical(changes)
     manifest = {'format': FORMAT, 'project': project, 'previousHash': previous_hash, 'from': previous_time,
                 'readTime': read_time, 'documentCount': len(items), 'deletedCount': len(tombstones),
                 'payloadSha256': hashlib.sha256(payload).hexdigest()}
+    if marker_versions is not None:
+        manifest['markerCount'] = len(marker_versions)
     return manifest, payload
 
 
@@ -113,7 +124,7 @@ def verify_increment(path):
         raise ValueError('Invalid increment checksum or format')
     changes = json.loads(payload)
     rebuilt, encoded = build_increment(manifest['project'], manifest['previousHash'], manifest['from'],
-                                       manifest['readTime'], changes['documents'], changes['deleted'])
+                                       manifest['readTime'], changes['documents'], changes['deleted'], changes.get('markerVersions'))
     if rebuilt != manifest or encoded != payload:
         raise ValueError('Increment manifest does not match payload')
     return manifest, changes, archive_hash
@@ -132,47 +143,8 @@ def apply_increment(state, chain_hash, chain_time, archive):
 
 
 def build_from_journal(project, previous_hash, previous_time, read_time, events, read_paths):
-    """Assemble one increment from an already verified and complete journal.
-
-    read_paths must read at exactly read_time and return one result per path,
-    with None representing an absent document at that snapshot. This function
-    cannot prove the journal is complete. Cutover and security enforcement are
-    required before it can be used for production backups.
-    """
-    lower, upper = stamp(previous_time), stamp(read_time)
-    if upper <= lower:
-        raise ValueError('Snapshot time must advance')
-    changed = set()
-    for event in events:
-        if event.get('version') != 1:
-            raise ValueError('Unsupported journal event version')
-        when = stamp(event['committedAt'])
-        if not lower < when <= upper:
-            raise ValueError('Journal event outside checkpoint window')
-        paths = event.get('paths')
-        if not isinstance(paths, list) or not paths:
-            raise ValueError('Journal event has no document paths')
-        for path in paths:
-            if not isinstance(path, str) or path.startswith('/') or path.startswith('backupJournal/'):
-                raise ValueError('Invalid journal path')
-            absolute = 'projects/' + project + '/databases/(default)/documents/' + path
-            if not valid_path(absolute, project):
-                raise ValueError('Invalid journal path')
-            changed.add(absolute)
-    requested = sorted(changed)
-    found = read_paths(requested, read_time) if requested else {}
-    if set(found) != set(requested):
-        raise ValueError('Incomplete snapshot response')
-    documents, deleted = [], []
-    for path in requested:
-        document = found[path]
-        if document is None:
-            deleted.append(path)
-        elif document.get('name') == path:
-            documents.append(document)
-        else:
-            raise ValueError('Mismatched snapshot document')
-    return build_increment(project, previous_hash, previous_time, read_time, documents, deleted)
+    """Fail closed: request-time filtering cannot prove complete capture."""
+    raise RuntimeError('Timestamp-only journal assembly is unsafe and disabled')
 
 
 def read_baseline(path):
@@ -209,6 +181,63 @@ def verify_chain(baseline, increments):
             raise ValueError('Increment belongs to a different project')
         state, digest, time = apply_increment(state, digest, time, archive)
     return {'project': project, 'readTime': time, 'documentCount': len(state), 'lastHash': digest}
+
+
+def verify_dirty_chain(baseline, increments):
+    """Validate a chain and its immutable, non-decreasing marker checkpoints.
+
+    This proves file integrity and ordering, not that every writer recorded a
+    marker. A production cutover still requires capture and rules enforcement.
+    """
+    state, digest, time, project = read_baseline(baseline)
+    prefix = 'projects/' + project + '/databases/(default)/documents/backupDirty/'
+    versions = {name: item['updateTime'] for name, item in state.items()
+                if name.startswith(prefix) and len(name[len(prefix):].split('/')) == 1}
+    for archive in increments:
+        manifest, changes, _ = verify_increment(archive)
+        if manifest['project'] != project or 'markerVersions' not in changes:
+            raise ValueError('Increment lacks a valid marker checkpoint')
+        if any(d['name'].startswith(prefix) for d in changes['documents']) or any(n.startswith(prefix) for n in changes['deleted']):
+            raise ValueError('Marker metadata cannot be applied as business data')
+        next_versions = changes['markerVersions']
+        if not set(versions).issubset(next_versions):
+            raise ValueError('A previously observed marker is missing')
+        if any(stamp(next_versions[name]) < stamp(version) for name, version in versions.items()):
+            raise ValueError('Marker version moved backwards')
+        state, digest, time = apply_increment(state, digest, time, archive)
+        versions = next_versions
+    return {'project': project, 'readTime': time, 'documentCount': len(state),
+            'lastHash': digest, 'markerVersions': versions}
+
+
+def prepare_restore_writes(state, source_project, target_project):
+    """Prepare REST updates in memory without performing any database writes.
+
+    Internal Firestore references must point at the restore target. References
+    to other projects remain unchanged and require separate human review.
+    """
+    if not source_project or not target_project or '/' in source_project or '/' in target_project:
+        raise ValueError('Invalid project identifier')
+    source = 'projects/' + source_project + '/databases/(default)/documents/'
+    target = 'projects/' + target_project + '/databases/(default)/documents/'
+
+    def remap(value):
+        if isinstance(value, list):
+            return [remap(item) for item in value]
+        if isinstance(value, dict):
+            result = {key: remap(item) for key, item in value.items()}
+            ref = result.get('referenceValue')
+            if isinstance(ref, str) and ref.startswith(source):
+                result['referenceValue'] = target + ref[len(source):]
+            return result
+        return value
+
+    writes = []
+    for name, document in sorted(state.items()):
+        if name != document['name'] or not valid_path(name, source_project):
+            raise ValueError('Invalid source document')
+        writes.append({'update': {'name': target + name[len(source):], 'fields': remap(document.get('fields', {}))}})
+    return writes
 
 
 if __name__ == '__main__':

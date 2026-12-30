@@ -1,4 +1,5 @@
 import importlib.util
+import hashlib
 import json
 from pathlib import Path
 import tempfile
@@ -54,22 +55,9 @@ class IncrementTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             module.build_increment('p', 'a' * 64, T0, '2026-12-02T00:00:00', [], [])
 
-    def test_journal_deduplicates_paths_and_represents_deleted_at_snapshot(self):
-        events = [{'version': 1, 'committedAt': '2026-12-01T12:00:00Z', 'paths': ['entries/a', 'cash/b']},
-                  {'version': 1, 'committedAt': T1, 'paths': ['cash/b']}]
-        def read(paths, at):
-            self.assertEqual(at, T1)
-            self.assertEqual(paths, [P + 'cash/b', P + 'entries/a'])
-            return {P + 'cash/b': doc('cash/b', 50), P + 'entries/a': None}
-        manifest, payload = module.build_from_journal('p', 'a' * 64, T0, T1, events, read)
-        self.assertEqual(manifest['documentCount'], 1)
-        self.assertEqual(json.loads(payload)['deleted'], [P + 'entries/a'])
-
-    def test_journal_does_not_accept_missing_or_out_of_window_events(self):
-        with self.assertRaisesRegex(ValueError, 'Incomplete'):
-            module.build_from_journal('p', 'a' * 64, T0, T1, [{'version': 1, 'committedAt': T1, 'paths': ['a/b']}], lambda *_: {})
-        with self.assertRaisesRegex(ValueError, 'outside'):
-            module.build_from_journal('p', 'a' * 64, T0, T1, [{'version': 1, 'committedAt': T0, 'paths': ['a/b']}], lambda *_: {})
+    def test_timestamp_only_journal_assembly_fails_closed(self):
+        with self.assertRaisesRegex(RuntimeError, 'unsafe'):
+            module.build_from_journal('p', 'a' * 64, T0, T1, [], lambda *_: self.fail('No read should run'))
 
     def test_firestore_journal_decoding_and_snapshot_results_are_checked(self):
         event = {'name': P + 'backupJournal/e', 'fields': {'version': {'integerValue': '1'},
@@ -85,6 +73,51 @@ class IncrementTest(unittest.TestCase):
             module.normalize_batch_results('p', [P + 'cash/b'], [found, found], T1)
         with self.assertRaisesRegex(ValueError, 'read time'):
             module.normalize_batch_results('p', [P + 'cash/b'], [found], T2)
+
+    def test_restore_remaps_internal_nested_references_without_mutating_source(self):
+        original = {'name': P + 'a/b', 'fields': {'nested': {'arrayValue': {'values': [
+            {'referenceValue': P + 'retailers/r'}, {'referenceValue': 'projects/other/databases/(default)/documents/a/b'}]}}},
+            'updateTime': T1}
+        writes = module.prepare_restore_writes({original['name']: original}, 'p', 'demo')
+        target = 'projects/demo/databases/(default)/documents/'
+        self.assertEqual(writes[0]['update']['name'], target + 'a/b')
+        refs = writes[0]['update']['fields']['nested']['arrayValue']['values']
+        self.assertEqual(refs[0]['referenceValue'], target + 'retailers/r')
+        self.assertEqual(refs[1]['referenceValue'], 'projects/other/databases/(default)/documents/a/b')
+        self.assertEqual(original['fields']['nested']['arrayValue']['values'][0]['referenceValue'], P + 'retailers/r')
+        self.assertNotIn('updateTime', writes[0]['update'])
+
+    def test_marker_versions_are_integrity_protected_in_the_archive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / 'marker.zip'
+            versions = {P + 'backupDirty/staff': T1}
+            manifest, payload = module.build_increment('p', 'a' * 64, T0, T1, [], [], versions)
+            module.write_increment(p, manifest, payload)
+            read_manifest, changes, _ = module.verify_increment(p)
+            self.assertEqual(changes['markerVersions'], versions)
+            self.assertEqual(read_manifest['markerCount'], 1)
+            with self.assertRaises(ValueError):
+                module.build_increment('p', 'a' * 64, T0, T1, [], [], {P + 'entries/a': T1})
+
+    def test_dirty_chain_rejects_marker_loss_and_backwards_versions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp) / 'base.zip'
+            record = doc('backupDirty/staff', 1, T0)
+            raw = module.canonical(record) + b'\n'
+            manifest = {'format': 'firestore-rest-documents-jsonl-v1', 'project': 'p', 'readTime': T0,
+                        'documentCount': 1, 'sha256': hashlib.sha256(raw).hexdigest()}
+            with zipfile.ZipFile(base, 'w') as z:
+                z.writestr('manifest.json', json.dumps(manifest))
+                z.writestr('documents.jsonl', raw)
+            base_hash = hashlib.sha256(base.read_bytes()).hexdigest()
+            inc = Path(tmp) / 'inc.zip'
+            m, b = module.build_increment('p', base_hash, T0, T1, [], [], {P + 'backupDirty/staff': T1})
+            module.write_increment(inc, m, b)
+            self.assertEqual(module.verify_dirty_chain(base, [inc])['markerVersions'], {P + 'backupDirty/staff': T1})
+            m, b = module.build_increment('p', base_hash, T0, T1, [], [], {})
+            module.write_increment(inc, m, b)
+            with self.assertRaisesRegex(ValueError, 'missing'):
+                module.verify_dirty_chain(base, [inc])
 
 
 if __name__ == '__main__':

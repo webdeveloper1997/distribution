@@ -11,15 +11,9 @@ P = 'projects/p/databases/(default)/documents/'
 
 
 class ReaderTest(unittest.TestCase):
-    def test_journal_uses_snapshot_and_both_checkpoint_boundaries(self):
-        def request(path, body):
-            self.assertEqual(path, ':runQuery')
-            self.assertEqual(body['readTime'], T1)
-            self.assertEqual([f['fieldFilter']['op'] for f in body['structuredQuery']['where']['compositeFilter']['filters']], ['GREATER_THAN', 'LESS_THAN_OR_EQUAL'])
-            return [{'document': {'name': P + 'backupJournal/j', 'fields': {
-                'version': {'integerValue': '1'}, 'committedAt': {'timestampValue': T1},
-                'paths': {'arrayValue': {'values': [{'stringValue': 'entries/a'}]}}}}}]
-        self.assertEqual(reader.read_journal(request, 'p', T0, T1)[0]['paths'], ['entries/a'])
+    def test_timestamp_only_journal_query_fails_closed(self):
+        with self.assertRaisesRegex(RuntimeError, 'unsafe'):
+            reader.read_journal(lambda *_: self.fail('No query should run'), 'p', T0, T1)
 
     def test_batch_get_batches_and_rejects_partial_results(self):
         paths = [P + 'entries/' + str(i) for i in range(101)]
@@ -29,6 +23,14 @@ class ReaderTest(unittest.TestCase):
         self.assertEqual(len(reader.read_changed_documents(request, 'p', paths, T1)), 101)
         with self.assertRaisesRegex(ValueError, 'Incomplete'):
             reader.read_changed_documents(lambda *_: [], 'p', paths, T1)
+
+    def test_dirty_marker_query_does_not_filter_on_server_timestamp(self):
+        def request(path, body):
+            self.assertEqual(path, ':runQuery')
+            self.assertEqual(body['readTime'], T1)
+            self.assertNotIn('where', body['structuredQuery'])
+            return []
+        self.assertEqual(reader.read_dirty_markers(request, T0, T1), [])
 
 
 if __name__ == '__main__':
