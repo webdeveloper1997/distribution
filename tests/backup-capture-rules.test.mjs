@@ -22,13 +22,15 @@ test('entry authorizers cache request data without changing literal strings or o
  assert.match(transformed,/allow create: if \(backupEntryAuthorization\d+\(request\.resource\.data\)\) && backupCaptured\(\);/);
 });
 
-test('combined methods preserve every authorization outcome and a single capture requirement',()=>{
+test('consolidation preserves create and update outcomes without mixing request methods',()=>{
  const source="match /a/{id} {allow create: if (first) && backupCaptured(); allow update: if (update) && backupCaptured(); allow create: if (second) && backupCaptured(); allow read: if publicRead;}";
- const result=combineCaptureWrites(source),match=result.match(/allow create,update: if ([\s\S]*?);/);
+ const result=combineCaptureWrites(source),match=result.match(/allow create: if ([\s\S]*?);/);
  assert.ok(match);assert.ok(result.includes('allow read: if publicRead;'));
- const evaluate=new Function('request','first','second','update','backupCaptured','return '+match[1]);
- for(const method of ['create','update'])for(const first of [false,true])for(const second of [false,true])for(const update of [false,true])for(const captured of [false,true]){
-  assert.equal(evaluate({method},first,second,update,()=>captured),(method==='create'?(first||second):update)&&captured);
+ assert.ok(result.includes('allow update: if (update) && backupCaptured();'));
+ assert.ok(!result.includes('request.method'));
+ const evaluate=new Function('first','second','backupCaptured','return '+match[1]);
+ for(const first of [false,true])for(const second of [false,true])for(const captured of [false,true]){
+  assert.equal(evaluate(first,second,()=>captured),(first||second)&&captured);
  }
 });
 test('capture consolidation keeps separate match namespaces and metadata predicates separate',()=>{

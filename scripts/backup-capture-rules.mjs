@@ -52,18 +52,14 @@ export function combineCaptureWrites(source){
   const expression=source.slice(start,end).trim();
   const guarded=expression.match(/^\(([\s\S]*)\) && (backupCaptured\(\)|backupCapturedForRun\(owner,run\))$/);
   if(!guarded)continue; // Metadata authorization has its own atomic checks.
-  const key=stack.at(-1)+':'+guarded[2],group=groups.get(key)||[];
+  const key=stack.at(-1)+':'+[...verbs].sort().join(',')+':'+guarded[2],group=groups.get(key)||[];
   group.push({start:match.index,end:end+1,verbs,predicate:guarded[1],gate:guarded[2]});groups.set(key,group);
  }
  const edits=[];
  for(const group of groups.values()){
   if(group.length<2)continue;
-  const methods=['create','update','delete'].filter(method=>group.some(row=>row.verbs.includes(method)||row.verbs.includes('write')));
-  const predicates=methods.map(method=>group.filter(row=>row.verbs.includes(method)||row.verbs.includes('write')).map(row=>'('+row.predicate+')').join(' || '));
-  let predicate=predicates.at(-1);
-  for(let i=methods.length-2;i>=0;i--)predicate="request.method == '"+methods[i]+"' ? ("+predicates[i]+") : ("+predicate+")";
-  const first=group[0];
-  edits.push([first.start,first.end,'allow '+methods.join(',')+': if ('+predicate+') && '+first.gate+';']);
+  const first=group[0],predicate=group.map(row=>'('+row.predicate+')').join(' || ');
+  edits.push([first.start,first.end,'allow '+first.verbs.join(',')+': if ('+predicate+') && '+first.gate+';']);
   for(const row of group.slice(1))edits.push([row.start,row.end,'']);
  }
  for(const [start,end,text] of edits.sort((a,b)=>b[0]-a[0]))source=source.slice(0,start)+text+source.slice(end);
