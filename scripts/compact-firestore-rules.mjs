@@ -112,7 +112,9 @@ export function compactRules(source){
  return {source:compactContext(compactLocals(compact)),functions:mapping.size};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
- const source=await readFile(new URL('../firestore.rules',import.meta.url),'utf8'),result=compactRules(source);
+ let source=await readFile(new URL('../firestore.rules',import.meta.url),'utf8');
+ if(process.env.NEXT_PUBLIC_INCREMENTAL_CAPTURE==='true'){const {captureRules}=await import('./backup-capture-rules.mjs');source=captureRules(source);}
+ const result=compactRules(source);
  await writeFile(new URL('../firestore.deploy.rules',import.meta.url),result.source);
  console.log(`Prepared deployment rules: ${result.functions} function aliases; exact round-trip verified.`);
 }

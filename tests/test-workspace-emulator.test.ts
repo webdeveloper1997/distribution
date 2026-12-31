@@ -1,3 +1,4 @@
+import {writeBatch,updateDoc,setDoc,deleteDoc} from '../lib/firestore';
 import 'fake-indexeddb/auto';
 import {enqueue,decide} from '../lib/approval-writes';
 import type {Approval} from '../lib/approval';
@@ -6,7 +7,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {initializeApp,deleteApp,type FirebaseApp} from 'firebase/app';
 import {initializeAuth,inMemoryPersistence,connectAuthEmulator,signInWithEmailAndPassword} from 'firebase/auth';
-import {initializeFirestore,memoryLocalCache,connectFirestoreEmulator,doc,getDocFromServer,getDocsFromServer,collection,writeBatch,serverTimestamp,updateDoc,setDoc,setLogLevel,type Firestore} from 'firebase/firestore';
+import {initializeFirestore,memoryLocalCache,connectFirestoreEmulator,doc,getDocFromServer,getDocsFromServer,collection,serverTimestamp,setLogLevel,type Firestore} from 'firebase/firestore';
 import {seedLocalAccounts,localProject,fields} from '../scripts/seed-local-auth.mjs';
 import {scopeTestDatabase,doc as businessDoc,collection as businessCollection} from '../lib/firestore';
 import {openTestWorkspace,changeTestRole,clearOldTestRun} from '../lib/test-workspace';
@@ -31,6 +32,13 @@ async function read(c:{db:Firestore;prefix:string},path:string){return (await ge
 async function context(c:Awaited<ReturnType<typeof fixture>>,before=100000):Promise<BalanceContext>{const r=await read(c,'retailers/test-retailer');return {before,checks:[{id:'test-retailer',version:ledgerVersion(r.ledgerUpdatedAt)}]};}
 function invoice():Entry{const id=randomUUID(),line=makeTradeLine({productId:'test-product',name:'Test Oil 1L',volumeMl:1000,piecesPerCarton:12,quantityPieces:2,priceBasis:'piece',pricePaisa:75000});return {id,type:'sale',retailerId:'test-retailer',amount:line.amount,items:[line],number:documentNumber('sale',id,today()),date:today(),createdAt:new Date().toISOString(),note:'',dueDate:''};}
 after(async()=>{for(const app of apps)await deleteApp(app);});
+test('scoped capture commits bind the real admin to the current practice generation',async()=>{
+ const c=await fixture(),ref=businessDoc(c.db,'retailerTags','capture-context');
+ await setDoc(ref,{name:'Capture context',createdBy:c.uid,createdAt:serverTimestamp()});
+ const pointer=await owner('backupActive/'+c.uid);
+ if(process.env.NEXT_PUBLIC_INCREMENTAL_CAPTURE==='true')assert.equal(pointer.fields.testRun.stringValue,c.run);
+ await deleteDoc(ref);assert.equal((await getDocFromServer(ref)).exists(),false);
+});
 test('fixtures and business references are isolated; real stock, cash, retailer and vendor stay unchanged',async()=>{
  const c=await fixture(),sentinel='workspace-sentinel-'+randomUUID();
  const paths=['retailers/','inventoryProducts/','vendors/','cashAccounts/'].map(table=>table+sentinel);
@@ -134,9 +142,12 @@ test('customer cash and credit sales plus recovery use FIFO, accounts and separa
   const c=await fixture(),role='admin' as const;
   const customer=makeCustomer({name:named?'Named customer':'',phone:''},'test-customer'),{id,...data}=customer;await setDoc(businessDoc(c.db,'retailers',id),data);
   const version=async()=>({before:0,checks:[{id,version:ledgerVersion((await read(c,'retailers/'+id)).ledgerUpdatedAt)}]});
-  const credit={...invoice(),retailerId:id,createdBy:c.uid,createdRole:role,createdName:role==='admin'?'Muhammad':'Test Accountant',date:'2026-11-28'};await saveStockSale(c.db,c.uid,credit,null,await version());
+  // Reserve numbers through the same device-range workflow as the current app.
+  const range=await reserveNumberRange(c.db,c.uid,'invoice',randomUUID(),randomUUID());
+  const numbered=(sequence:number)=>({...invoice(),number:shortDocumentNumber('invoice',sequence),numberRangeId:range.id,numberSequence:sequence,numberDeviceId:range.deviceId,createdName:range.ownerName});
+  const credit={...numbered(range.start),retailerId:id,createdBy:c.uid,createdRole:role,date:'2026-11-28'};await assert.doesNotReject(saveStockSale(c.db,c.uid,credit,null,await version()),'customer credit invoice');
   assert.equal((await read(c,'entries/'+credit.id)).balanceAfter,150000);assert.equal((await read(c,'inventoryProducts/test-product')).quantityPieces,118);assert.equal((await read(c,'cashAccounts/cash')).balance,10000000);
-  const cash={...invoice(),retailerId:id,type:'cash-sale' as const,paymentAccount:'cash' as const,date:'2026-11-28'};const cashContext={...await version(),before:150000};await saveStockSale(c.db,c.uid,cash,null,cashContext);
+  const cash={...numbered(range.start+1),retailerId:id,type:'cash-sale' as const,paymentAccount:'cash' as const,date:'2026-11-28'};const cashContext={...await version(),before:150000};await assert.doesNotReject(saveStockSale(c.db,c.uid,cash,null,cashContext),'customer cash invoice');
   assert.equal((await read(c,'entries/'+cash.id)).balanceAfter,150000);assert.equal((await read(c,'cashAccounts/cash')).balance,10150000);assert.equal((await read(c,'inventoryProducts/test-product')).quantityPieces,116);assert.equal((await read(c,'saleCosts/'+cash.id)).costPaisa,100000);
   const recovery:Entry={...invoice(),id:randomUUID(),retailerId:id,type:'recovery',amount:50000,items:undefined,paymentAccount:'muhammad-easypaisa',date:'2026-11-28',createdBy:c.uid,createdRole:role,status:'approved'};recovery.number=documentNumber('recovery',recovery.id,recovery.date);
   const batch=writeBatch(c.db);batch.set(businessDoc(c.db,'entries',recovery.id),encodeEntry(recovery));appendReceiptAccounts(batch,c.db,null,recovery,c.uid);batch.update(businessDoc(c.db,'retailers',id),{ledgerUpdatedAt:serverTimestamp()});await batch.commit();

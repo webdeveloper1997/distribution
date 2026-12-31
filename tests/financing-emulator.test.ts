@@ -1,6 +1,7 @@
+import {setDoc,updateDoc,deleteDoc,writeBatch} from '../lib/firestore';
 import {test,after} from 'node:test';import assert from 'node:assert/strict';import {randomUUID} from 'node:crypto';
 import {initializeApp,deleteApp,type FirebaseApp} from 'firebase/app';import {initializeAuth,inMemoryPersistence,connectAuthEmulator,signInWithEmailAndPassword} from 'firebase/auth';
-import {initializeFirestore,memoryLocalCache,connectFirestoreEmulator,doc,collection,query,where,getDocFromServer,getDocsFromServer,serverTimestamp,setDoc,updateDoc,deleteDoc,writeBatch,type Firestore} from 'firebase/firestore';
+import {initializeFirestore,memoryLocalCache,connectFirestoreEmulator,doc,collection,query,where,getDocFromServer,getDocsFromServer,serverTimestamp,type Firestore} from 'firebase/firestore';
 import {seedLocalAccounts,localProject,fields} from '../scripts/seed-local-auth.mjs';import {createFinance,payFinance,editFinance} from '../lib/financing-writes';import type {FinanceAccount} from '../lib/financing';import {today} from '../lib/ledger';
 const root=`http://127.0.0.1:18080/v1/projects/${localProject}/databases/(default)/documents`,prefix='finance-'+randomUUID(),accounts=seedLocalAccounts(),apps:FirebaseApp[]=[],paths=new Set<string>(),originals=new Map<string,any>();
 async function owner(path:string,method='GET',body?:unknown){const r=await fetch(root+'/'+path,{method,headers:{Authorization:'Bearer owner','Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});if(r.status===404)return null;const data=await r.json();if(!r.ok)throw Error(JSON.stringify(data));return data;}

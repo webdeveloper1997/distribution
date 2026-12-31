@@ -1,9 +1,10 @@
+import {updateDoc,deleteDoc,setDoc,writeBatch} from '../lib/firestore';
 import {test,after} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {initializeApp,deleteApp,type FirebaseApp} from 'firebase/app';
 import {initializeAuth,inMemoryPersistence,connectAuthEmulator,signInWithEmailAndPassword} from 'firebase/auth';
-import {initializeFirestore,memoryLocalCache,connectFirestoreEmulator,doc,getDocFromServer,getDocsFromServer,collection,query,where,orderBy,documentId,updateDoc,deleteDoc,setDoc,writeBatch,serverTimestamp,type Firestore} from 'firebase/firestore';
+import {initializeFirestore,memoryLocalCache,connectFirestoreEmulator,doc,getDocFromServer,getDocsFromServer,collection,query,where,orderBy,documentId,serverTimestamp,type Firestore} from 'firebase/firestore';
 import {seedLocalAccounts,localProject,fields} from '../scripts/seed-local-auth.mjs';
 import {confirmWalletDeposit,writeStaffTransfer} from '../lib/staff-transfer-writes';
 import {today,addDays} from '../lib/ledger';

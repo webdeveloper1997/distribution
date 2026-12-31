@@ -30,7 +30,7 @@ test('reset fixtures contain only synthetic contacts and consistent opening inve
  for(const [path,data] of fixtures){assert.ok(TEST_COLLECTIONS.includes(path.split('/')[0] as typeof TEST_COLLECTIONS[number]));if('phone'in data)assert.equal(data.phone,'');}
 });
 test('business modules cannot bypass the scoped reference boundary',async()=>{
- const allowed=new Set(['lib/firebase.ts','lib/firestore.ts','lib/auth-actions.ts','lib/test-workspace.ts','app/auth-gate.tsx','app/test-workspace.tsx']);
+ const allowed=new Set(['lib/firebase.ts','lib/firestore.ts','lib/backup-capture.ts','lib/auth-actions.ts','lib/test-workspace.ts','app/auth-gate.tsx','app/test-workspace.tsx']);
  for(const dir of ['app','lib'])for(const name of await readdir(dir)){
   if(!/\.tsx?$/.test(name))continue;const file=dir+'/'+name,source=await readFile(file,'utf8');
   if(!allowed.has(file))assert.doesNotMatch(source,/from ['"]firebase\/firestore['"]/,'Use the scoped Firestore boundary: '+file);

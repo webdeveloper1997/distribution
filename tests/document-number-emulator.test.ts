@@ -1,9 +1,10 @@
+import {writeBatch,updateDoc} from '../lib/firestore';
 import {test,after} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {initializeApp,deleteApp,type FirebaseApp} from 'firebase/app';
 import {initializeAuth,inMemoryPersistence,connectAuthEmulator,signInWithEmailAndPassword} from 'firebase/auth';
-import {initializeFirestore,memoryLocalCache,connectFirestoreEmulator,doc,getDocFromServer,getDocFromCache,collection,writeBatch,serverTimestamp,updateDoc,disableNetwork,enableNetwork,type Firestore,setLogLevel} from 'firebase/firestore';
+import {initializeFirestore,memoryLocalCache,connectFirestoreEmulator,doc,getDocFromServer,getDocFromCache,collection,serverTimestamp,disableNetwork,enableNetwork,type Firestore,setLogLevel} from 'firebase/firestore';
 import {seedLocalAccounts,localProject,fields} from '../scripts/seed-local-auth.mjs';
 import {reserveNumberRange} from '../lib/number-ranges';
 import {shortDocumentNumber,referenceFields,type NumberRange} from '../lib/document-numbers';

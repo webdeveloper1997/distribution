@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Experimental snapshot planner for monotonic per-user dirty path sets.
+"""Snapshot planner for monotonic per-user dirty path sets.
 
 No production reads, writes, uploads or acknowledgements occur here. Security
 rules and complete writer coverage are prerequisites for using this planner.
@@ -39,13 +39,19 @@ def plan(project, previous_hash, previous_time, read_time, marker_documents, pre
             old = previous_versions.get(name)
             if old and fmt.stamp(version) < fmt.stamp(old):
                 raise ValueError('Dirty marker version moved backwards')
-            if not old or fmt.stamp(version) != fmt.stamp(old):
+            if not old or version != old:
                 for value in values:
-                    relative = value['stringValue']
+                    if 'referenceValue' in value:
+                        full_reference = value['referenceValue']
+                        if not fmt.valid_path(full_reference, project):
+                            raise ValueError('Invalid dirty document reference')
+                        relative = full_reference[len(prefix):]
+                    else:
+                        relative = value['stringValue']
                     if not isinstance(relative, str):
                         raise ValueError('Invalid dirty document path')
                     full = prefix + relative
-                    if relative.startswith(('backupDirty/', 'backupJournal/')) or not fmt.valid_path(full, project):
+                    if relative.startswith(('backupDirty/', 'backupActive/', 'backupJournal/')) or not fmt.valid_path(full, project):
                         raise ValueError('Invalid dirty document path')
                     paths.add(full)
         except (KeyError, TypeError) as error:

@@ -1,23 +1,26 @@
 /** Collect document paths for a single atomic business operation.
  *
- * This is a pure building block. It is not connected to production writes.
- * Enforcement, security rules, old-client handling and privileged writers must
- * be addressed before its output can be relied on as a complete journal.
+ * The capture adapter writes these paths atomically with business mutations;
+ * deployment rules enforce capture for client writes. Privileged maintenance
+ * must use the matching journaled-commit helper.
  */
 export type BackupJournalRecord<T>={version:1;paths:string[];committedAt:T};
 
 export class BackupJournalPaths{
  private readonly paths=new Set<string>();
+ private nonDelete=false;
 
- add(path:string){
+ add(path:string,operation:'set'|'update'|'delete'='set'){
   const parts=path.split('/');
-  if(!path||parts.length%2!==0||parts.some(part=>!part)||parts[0]==='backupJournal'){
+  if(!path||parts.length%2!==0||parts.some(part=>!part)||['backupJournal','backupDirty','backupActive'].includes(parts[0])){
    throw Error('Invalid backup journal document path.');
   }
   this.paths.add(path);
+  if(operation!=='delete')this.nonDelete=true;
  }
 
  get size(){return this.paths.size;}
+ get hasNonDeleteWrites(){return this.nonDelete;}
 
  record<T>(committedAt:T):BackupJournalRecord<T>{
   if(!this.paths.size)throw Error('An empty operation cannot be journaled.');
@@ -25,10 +28,9 @@ export class BackupJournalPaths{
  }
 }
 
-/** Prototype for tracking an SDK transaction or batch without changing it.
+/** Track an SDK transaction or batch without changing its return values.
  * The caller must write the resulting record in the same atomic operation.
- * Do not use as a guarantee of complete capture until rules and every writer,
- * including old clients and privileged maintenance, have been audited.
+ * The deployment gate and privileged maintenance protocol enforce completeness.
  */
 export function trackBackupWrites<T extends object>(writer:T,paths:BackupJournalPaths):T{
  return new Proxy(writer,{
@@ -39,7 +41,7 @@ export function trackBackupWrites<T extends object>(writer:T,paths:BackupJournal
    return (...args:unknown[])=>{
     const ref=args[0] as {path?:unknown}|undefined;
     if(typeof ref?.path!=='string')throw Error('Cannot journal a write without a document path.');
-    paths.add(ref.path);
+    paths.add(ref.path,key as 'set'|'update'|'delete');
     const result=Reflect.apply(value,target,args);
     return result===target?receiver:result;
    };

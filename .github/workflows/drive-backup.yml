@@ -3,10 +3,11 @@ name: Firestore backup to Google Drive
 on:
   workflow_dispatch:
     inputs:
-      drive_probe:
-        description: Test Drive conditional updates using a disposable file only
-        type: boolean
-        default: false
+      mode:
+        description: Backup operation (initialize only after capture deployment)
+        type: choice
+        options: [full, preflight, drive-probe, initialize-incremental, incremental, verify-incremental]
+        default: full
   schedule:
     # 02:00 Pakistan time, with potential GitHub scheduling delays.
     - cron: '0 21 * * *'
@@ -21,7 +22,10 @@ concurrency:
 jobs:
   backup:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: write
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -31,7 +35,7 @@ jobs:
           python-version: '3.12'
       - run: pip install 'google-auth==2.40.3' 'requests==2.32.4'
       - name: Create and verify backup
-        if: ${{ inputs.drive_probe != true }}
+        if: ${{ inputs.mode != 'drive-probe' }}
         env:
           FIRESTORE_BACKUP_SERVICE_ACCOUNT: ${{ secrets.FIRESTORE_BACKUP_SERVICE_ACCOUNT }}
           DRIVE_BACKUP_REFRESH_TOKEN: ${{ secrets.DRIVE_BACKUP_REFRESH_TOKEN }}
@@ -39,12 +43,27 @@ jobs:
           DRIVE_BACKUP_CLIENT_SECRET: ${{ secrets.DRIVE_BACKUP_CLIENT_SECRET }}
           DRIVE_BACKUP_FOLDER_ID: ${{ secrets.DRIVE_BACKUP_FOLDER_ID }}
           BACKUP_RETENTION_ENABLED: 'true'
-        run: python scripts/drive-backup.py
+          BACKUP_MODE: ${{ inputs.mode || 'full' }}
+          CAPTURE_DEPLOYMENT_VERIFIED: ${{ vars.INCREMENTAL_CAPTURE_DEPLOYED || 'false' }}
+        run: |
+          case "$BACKUP_MODE" in
+            full) python scripts/drive-backup.py ;;
+            preflight) python scripts/drive-incremental.py --preflight ;;
+            initialize-incremental) python scripts/drive-incremental.py --initialize ;;
+            incremental) python scripts/drive-incremental.py ;;
+            verify-incremental) python scripts/drive-incremental.py --verify-source ;;
+            *) exit 1 ;;
+          esac
       - name: Verify Drive checkpoint protocol
-        if: ${{ inputs.drive_probe == true }}
+        if: ${{ inputs.mode == 'drive-probe' }}
         env:
           DRIVE_BACKUP_REFRESH_TOKEN: ${{ secrets.DRIVE_BACKUP_REFRESH_TOKEN }}
           DRIVE_BACKUP_CLIENT_ID: ${{ secrets.DRIVE_BACKUP_CLIENT_ID }}
           DRIVE_BACKUP_CLIENT_SECRET: ${{ secrets.DRIVE_BACKUP_CLIENT_SECRET }}
           DRIVE_BACKUP_FOLDER_ID: ${{ secrets.DRIVE_BACKUP_FOLDER_ID }}
         run: python scripts/incremental-drive-probe.py
+      - name: Keep the public repository schedule active
+        if: ${{ always() && github.ref == 'refs/heads/main' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method PUT "repos/${GITHUB_REPOSITORY}/actions/workflows/drive-backup.yml/enable"

@@ -1,3 +1,4 @@
+import {setDoc,updateDoc,deleteDoc,writeBatch} from '../lib/firestore';
 import {test,after} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID,createHash} from 'node:crypto';
@@ -8,7 +9,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {initializeApp,deleteApp,type FirebaseApp} from 'firebase/app';
 import {initializeAuth,inMemoryPersistence,connectAuthEmulator,signInWithEmailAndPassword} from 'firebase/auth';
-import {initializeFirestore,memoryLocalCache,connectFirestoreEmulator,doc,getDocFromServer,getDocsFromServer,collection,query,where,documentId,orderBy,limit,setDoc,updateDoc,deleteDoc,serverTimestamp,writeBatch,disableNetwork,enableNetwork,type Firestore} from 'firebase/firestore';
+import {initializeFirestore,memoryLocalCache,connectFirestoreEmulator,doc,getDocFromServer,getDocsFromServer,collection,query,where,documentId,orderBy,limit,serverTimestamp,disableNetwork,enableNetwork,type Firestore} from 'firebase/firestore';
 import {seedLocalAccounts,localProject,fields} from '../scripts/seed-local-auth.mjs';
 import {saveInventoryCatalog,saveInventoryProduct,setInventoryFrequentlyUsed,setInventoryVerified,setOfficeStock} from '../lib/inventory-writes';
 import {inventoryFields,inventoryView,type InventoryFields} from '../lib/inventory';

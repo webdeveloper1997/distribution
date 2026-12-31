@@ -33,10 +33,12 @@ def token(credential):
     return credential.token
 
 
-def list_collections(path, access):
+def list_collections(path, access, read_time=None):
     result, page = [], None
     while True:
         body = {'pageSize': 300}
+        if read_time:
+            body['readTime'] = read_time
         if page:
             body['pageToken'] = page
         response = request(ROOT + path + ':listCollectionIds', access, body)
@@ -52,11 +54,12 @@ def read_collection(path, name, access, read_time):
     return [row['document'] for row in result if 'document' in row]
 
 
-def missing_runs(owner, access):
-    path = '/testWorkspaces/' + urllib.parse.quote(owner, safe='') + '/runs'
+def missing_documents(path, access, read_time=None):
     result, page = [], None
     while True:
         params = {'showMissing': 'true', 'pageSize': 300}
+        if read_time:
+            params['readTime'] = read_time
         if page:
             params['pageToken'] = page
         response = request(ROOT + path + '?' + urllib.parse.urlencode(params), access)
@@ -66,19 +69,29 @@ def missing_runs(owner, access):
             return result
 
 
-def backup(access, output):
-    read_time = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(seconds=15)).isoformat().replace('+00:00', 'Z')
+
+def missing_runs(owner, access, read_time=None):
+    path = '/testWorkspaces/' + urllib.parse.quote(owner, safe='') + '/runs'
+    return missing_documents(path, access, read_time)
+
+
+def missing_owners(access, read_time=None):
+    return missing_documents('/testWorkspaces', access, read_time)
+
+
+def backup(access, output, read_time=None):
+    read_time = read_time or (dt.datetime.now(dt.timezone.utc) - dt.timedelta(seconds=15)).isoformat().replace('+00:00', 'Z')
 
     def discover():
-        jobs = [('', name) for name in list_collections('', access)]
-        owners = read_collection('', 'testWorkspaces', access, read_time)
+        jobs = [('', name) for name in list_collections('', access, read_time)]
+        owners = missing_owners(access, read_time) if any(name=='testWorkspaces' for _,name in jobs) else []
         for owner in owners:
             owner_id = owner['name'].rsplit('/', 1)[-1]
             parent = '/testWorkspaces/' + urllib.parse.quote(owner_id, safe='')
             jobs.append((parent, 'runs'))
-            for run in missing_runs(owner_id, access):
+            for run in missing_runs(owner_id, access, read_time):
                 path = '/' + run['name'].split('/documents/', 1)[1]
-                jobs.extend((path, name) for name in list_collections(path, access))
+                jobs.extend((path, name) for name in list_collections(path, access, read_time))
         return sorted(jobs)
 
     jobs = discover()

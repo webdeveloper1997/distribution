@@ -1,5 +1,6 @@
+import {runTransaction,writeBatch} from './backup-capture';
 // Raw references here are intentionally limited to the admin's isolated tree.
-import {doc,collection,getDocFromServer,getDocsFromServer,query,limit,runTransaction,writeBatch,waitForPendingWrites,type Firestore} from 'firebase/firestore';
+import {doc,collection,getDocFromServer,getDocsFromServer,query,limit,waitForPendingWrites,type Firestore} from 'firebase/firestore';
 import {TEST_COLLECTIONS,testFixtures,testPrefix,testProfile,type TestLocation} from './test-workspace-model';
 import type {AccountRole} from './account-access';
 export type TestWorkspace={run:string;ready:boolean};

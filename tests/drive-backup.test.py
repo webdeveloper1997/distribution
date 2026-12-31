@@ -19,9 +19,10 @@ class BackupTest(unittest.TestCase):
             ('/testWorkspaces/u', 'runs'): [],
             ('/testWorkspaces/u/runs/r', 'entries'): [{'name': 'p/databases/(default)/documents/testWorkspaces/u/runs/r/entries/e', 'fields': {'stamp': {'timestampValue': '2026-01-01T00:00:00Z'}}}],
         }
-        backup.list_collections = lambda path, _: {'': ['retailers', 'testWorkspaces'], '/testWorkspaces/u/runs/r': ['entries']}[path]
+        backup.list_collections = lambda path, _, read_time=None: {'': ['retailers', 'testWorkspaces'], '/testWorkspaces/u/runs/r': ['entries']}[path]
         backup.read_collection = lambda path, name, access, stamp: docs[path, name]
-        backup.missing_runs = lambda owner, access: [{'name': 'p/databases/(default)/documents/testWorkspaces/u/runs/r'}]
+        backup.missing_owners = lambda access, read_time=None: docs['', 'testWorkspaces']
+        backup.missing_runs = lambda owner, access, read_time=None: [{'name': 'p/databases/(default)/documents/testWorkspaces/u/runs/r'}]
         with tempfile.TemporaryDirectory() as tmp:
             path = pathlib.Path(tmp) / 'data.zip'
             m = backup.backup('token', path)
