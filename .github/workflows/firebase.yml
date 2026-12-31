@@ -83,15 +83,17 @@ jobs:
           NEXT_PUBLIC_INCREMENTAL_CAPTURE: 'true'
       - name: Verify financial flows and actual isolated restoration
         env:
-          JAVA_TOOL_OPTIONS: -Xmx512m
+          JAVA_TOOL_OPTIONS: -Xmx1024m
           FIREBASE_EMULATORS_PATH: ${{ runner.temp }}/capture-emulators
+          NEXT_PUBLIC_INCREMENTAL_CAPTURE: 'true'
         run: >-
           node node_modules/firebase-tools/lib/bin/firebase.js emulators:exec
           --only auth,firestore --project demo-recovery
-          "node scripts/test-capture-financial.mjs &&
-          node scripts/test-capture-financial.mjs all tests/trade-emulator.test.ts &&
-          node scripts/test-capture-financial.mjs all tests/test-workspace-emulator.test.ts &&
-          node scripts/capture-emulator.mjs && python3 tests/incremental-cutover-emulator.py"
+          "node scripts/capture-emulator.mjs &&
+          node --import tsx --test tests/settlement-emulator.test.ts &&
+          node --import tsx --test tests/trade-emulator.test.ts &&
+          node --import tsx --test tests/test-workspace-emulator.test.ts &&
+          python3 tests/incremental-cutover-emulator.py"
 
   deploy:
     name: Release Firebase Hosting and Firestore rules
