@@ -44,7 +44,8 @@ jobs:
           DRIVE_BACKUP_FOLDER_ID: ${{ secrets.DRIVE_BACKUP_FOLDER_ID }}
           BACKUP_RETENTION_ENABLED: 'true'
           BACKUP_MODE: ${{ inputs.mode || 'full' }}
-          CAPTURE_DEPLOYMENT_VERIFIED: ${{ vars.INCREMENTAL_CAPTURE_DEPLOYED || 'false' }}
+          # Matching app and rules verified in production run 52982994336 (6b32801).
+          CAPTURE_DEPLOYMENT_VERIFIED: 'true'
         run: |
           case "$BACKUP_MODE" in
             full) python scripts/drive-backup.py ;;
