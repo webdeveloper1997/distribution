@@ -36,8 +36,37 @@ function guardWrites(source){
    declaration='function '+name+'(captureData) { return '+expression+'; }\n   ';
    expression=name+'(request.resource.data)';
   }
-  source=source.slice(0,allowStart)+declaration+source.slice(allowStart,start)+'('+expression+') ? '+gate+' : false'+source.slice(end);
+  source=source.slice(0,allowStart)+declaration+source.slice(allowStart,start)+'('+expression+') && '+gate+source.slice(end);
  }
+ return source;
+}
+export function combineCaptureWrites(source){
+ const layout=mask(source),groups=new Map(),stack=[];
+ let cursor=0;
+ for(const match of layout.matchAll(/\ballow\s+([a-z, ]+)\s*:\s*if\s+/g)){
+  while(cursor<match.index){if(layout[cursor]==='{')stack.push(cursor);if(layout[cursor]==='}')stack.pop();cursor++;}
+  const verbs=match[1].split(',').map(x=>x.trim());
+  if(verbs.some(v=>!['write','create','update','delete'].includes(v)))continue;
+  const prefix=source.slice(match.index).match(/^allow\s+([a-z, ]+)\s*:\s*if\s+/);
+  const start=match.index+prefix[0].length,end=layout.indexOf(';',start);
+  const expression=source.slice(start,end).trim();
+  const guarded=expression.match(/^\(([\s\S]*)\) && (backupCaptured\(\)|backupCapturedForRun\(owner,run\))$/);
+  if(!guarded)continue; // Metadata authorization has its own atomic checks.
+  const key=stack.at(-1)+':'+guarded[2],group=groups.get(key)||[];
+  group.push({start:match.index,end:end+1,verbs,predicate:guarded[1],gate:guarded[2]});groups.set(key,group);
+ }
+ const edits=[];
+ for(const group of groups.values()){
+  if(group.length<2)continue;
+  const methods=['create','update','delete'].filter(method=>group.some(row=>row.verbs.includes(method)||row.verbs.includes('write')));
+  const predicates=methods.map(method=>group.filter(row=>row.verbs.includes(method)||row.verbs.includes('write')).map(row=>'('+row.predicate+')').join(' || '));
+  let predicate=predicates.at(-1);
+  for(let i=methods.length-2;i>=0;i--)predicate="request.method == '"+methods[i]+"' ? ("+predicates[i]+") : ("+predicate+")";
+  const first=group[0];
+  edits.push([first.start,first.end,'allow '+methods.join(',')+': if ('+predicate+') && '+first.gate+';']);
+  for(const row of group.slice(1))edits.push([row.start,row.end,'']);
+ }
+ for(const [start,end,text] of edits.sort((a,b)=>b[0]-a[0]))source=source.slice(0,start)+text+source.slice(end);
  return source;
 }
 export function captureRules(source){
@@ -48,7 +77,7 @@ export function captureRules(source){
  const original='function currentProfile() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }';
  if(!source.includes(original))throw Error('Unexpected profile helper; capture gate not applied.');
  source=source.replaceAll("return request.auth != null && currentProfile().active == true\n    && currentProfile().role == 'admin';", "let profile=currentProfile();\n   return request.auth != null && profile.active == true && profile.role == 'admin';");
- return source.replace(original,()=>original+`
+ const captured=source.replace(original,()=>original+`
   function backupCapturedForRun(owner,run) {
    let path=/databases/$(database)/documents/backupActive/$(request.auth.uid);
    let active=getAfter(path).data;
@@ -90,4 +119,5 @@ export function captureRules(source){
     && getAfter(/databases/$(database)/documents/backupActive/$(request.auth.uid)).data.nonce == request.resource.data.nonce
     && (!exists(/databases/$(database)/documents/backupActive/$(request.auth.uid)) || get(/databases/$(database)/documents/backupActive/$(request.auth.uid)).data.nonce != request.resource.data.nonce);
   }`);
+ return combineCaptureWrites(captured);
 }
