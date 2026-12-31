@@ -32,7 +32,7 @@ function compactLocals(source){
   while(end<layout.length&&depth){if(layout[end]==='{')depth++;if(layout[end]==='}')depth--;end++;}
   if(depth)throw Error('Unclosed rule function while compacting locals.');
   const parameters=match[1].trim()?match[1].split(',').map(name=>name.trim()):[];
-  const names=new Set([...parameters,...[...layout.slice(match.index,end).matchAll(/\blet\s+(\w+)\s*=/g)].map(m=>m[1])].filter(name=>name.length>=3));
+  const names=new Set([...parameters,...[...layout.slice(match.index,end).matchAll(/\blet\s+(\w+)\s*=/g)].map(m=>m[1])].filter(name=>name.length>=1));
   while(cursor<tokens.length&&tokens[cursor].start<match.index)cursor++;
   for(;cursor<tokens.length&&tokens[cursor].start<end;cursor++){
    const token=tokens[cursor];
@@ -46,6 +46,14 @@ function compactLocals(source){
    replacements.set(token.start,aliases.get(token.name));
   }
  }
+ // Reuse otherwise-free single-letter local symbols for the busiest bindings.
+ // Any token left outside the rewritten locals reserves its original name.
+ const remaining=new Set(tokens.filter(token=>!replacements.has(token.start)).map(token=>token.name));
+ const letters=[...'abcdefghijklmnopqrstuvwxyz'].filter(name=>!remaining.has(name));
+ const counts=new Map();for(const alias of replacements.values())counts.set(alias,(counts.get(alias)||0)+1);
+ const shorter=new Map([...counts].sort((a,b)=>b[1]-a[1]).slice(0,letters.length).map(([alias],index)=>[alias,letters[index]]));
+ for(const [name,alias] of aliases)if(shorter.has(alias))aliases.set(name,shorter.get(alias));
+ for(const [offset,alias] of replacements)if(shorter.has(alias))replacements.set(offset,shorter.get(alias));
  const rewrite=(text,tokens,lookup)=>{
   const parts=[];let offset=0;
   for(const token of tokens){
@@ -59,6 +67,52 @@ function compactLocals(source){
  const inverse=new Map([...aliases].map(([name,alias])=>[alias,name]));
  if(rewrite(result,identifiers(result),token=>inverse.get(token.name))!==source)throw Error('Rule local compaction failed exact round-trip verification.');
  return result;
+}
+// Hoist repeated optional-map reads, including their exact default value.
+function compactDataDefaults(source){
+ const anchor='match /databases/{database}/documents {';
+ if(!source.includes(anchor))return source;
+ const masked=text=>text.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\/[^\n]*|\/\*[\s\S]*?\*\//g,part=>' '.repeat(part.length));
+ const layout=masked(source),matches=[],counts=new Map(),occupied=new Set(identifiers(source).map(t=>t.name));
+ for(const match of source.matchAll(/\b([A-Za-z_]\w*)\.get\('([A-Za-z_][A-Za-z0-9_-]*)',\s*(?:'[A-Za-z0-9_-]*'|[0-9]+|true|false|null)\)/g)){
+  if(layout[match.index-1]==='.'||['request','resource'].includes(match[1])||layout.slice(match.index,match.index+match[1].length)!==match[1])continue;
+  const suffix=match[0].slice(match[1].length);
+  matches.push({match,suffix});counts.set(suffix,(counts.get(suffix)||0)+1);
+ }
+ const getters=new Map();let sequence=0;
+ for(const [suffix,count] of counts)if(count>=5){let name;do{name='compactDefault'+sequence++;}while(occupied.has(name));getters.set(suffix,name);}
+ let body=source;
+ for(const {match,suffix} of matches.reverse())if(getters.has(suffix))body=body.slice(0,match.index)+getters.get(suffix)+'('+match[1]+')'+body.slice(match.index+match[0].length);
+ const inverse=new Map([...getters].map(([suffix,name])=>[name,suffix]));let restored=body;
+ const calls=[...masked(body).matchAll(/\b(compactDefault\d+)\(([A-Za-z_]\w*)\)/g)].filter(match=>inverse.has(match[1]));
+ for(const match of calls.reverse())restored=restored.slice(0,match.index)+match[2]+inverse.get(match[1])+restored.slice(match.index+match[0].length);
+ if(restored!==source)throw Error('Rule default compaction failed exact round-trip verification.');
+ const helpers=[...getters].map(([suffix,name])=>'  function '+name+'(value) { return value'+suffix+'; }').join('\n');
+ return body.replace(anchor,anchor+'\n'+helpers);
+}
+// Share repeated map field reads. Getters are argument-only, so root and
+// isolated workspaces resolve the same values. Re-expand every call exactly.
+function compactDataFields(source){
+ const anchor='match /databases/{database}/documents {';
+ if(!source.includes(anchor))return source;
+ const masked=text=>text.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\/[^\n]*|\/\*[\s\S]*?\*\//g,part=>' '.repeat(part.length));
+ const layout=masked(source),matches=[],counts=new Map(),occupied=new Set(identifiers(source).map(t=>t.name));
+ for(const match of layout.matchAll(/\b([A-Za-z_]\w*)\.([A-Za-z_]\w*)/g)){
+  if(layout[match.index-1]==='.'||['request','resource'].includes(match[1])||/^\s*\(/.test(layout.slice(match.index+match[0].length)))continue;
+  matches.push(match);counts.set(match[2],(counts.get(match[2])||0)+1);
+ }
+ const fields=[...counts].filter(([field,count])=>field.length>=6&&count>=10).map(([field])=>field),getters=new Map();
+ let sequence=0;
+ for(const field of fields){let name;do{name='compactField'+sequence++;}while(occupied.has(name));getters.set(field,name);}
+ let body=source;
+ for(const match of matches.reverse())if(getters.has(match[2]))body=body.slice(0,match.index)+getters.get(match[2])+'('+match[1]+')'+body.slice(match.index+match[0].length);
+ const inverse=new Map([...getters].map(([field,name])=>[name,field]));
+ let restored=body;
+ const calls=[...masked(body).matchAll(/\b(compactField\d+)\(([A-Za-z_]\w*)\)/g)].filter(match=>inverse.has(match[1]));
+ for(const match of calls.reverse())restored=restored.slice(0,match.index)+match[2]+'.'+inverse.get(match[1])+restored.slice(match.index+match[0].length);
+ if(restored!==source)throw Error('Rule field compaction failed exact round-trip verification.');
+ const helpers=[...getters].map(([field,name])=>'  function '+name+'(value) { return value.'+field+'; }').join('\n');
+ return body.replace(anchor,anchor+'\n'+helpers);
 }
 // Share repeated reads of the current request. Never rewrite a quoted literal,
 // comment, field selector or interpolated document path. Re-expand the output
@@ -103,10 +157,11 @@ function compactContext(source){
  return body.replace(anchor,anchor+'\n'+helpers);
 }
 export function compactRules(source){
+ source=compactDataFields(compactDataDefaults(source));
  const tokens=identifiers(source),occupied=new Set(tokens.map(t=>t.name)),names=[];
  for(let i=1;i<tokens.length;i++)if(tokens[i-1].name==='function'&&!names.includes(tokens[i].name))names.push(tokens[i].name);
  const mapping=new Map();let sequence=0;
- for(const name of names){let alias;do{const n=sequence++;alias=n<260?'abcdefghijklmnopqrstuvwxyz'[Math.floor(n/10)]+(n%10):'z'+n.toString(36);}while(occupied.has(alias));mapping.set(name,alias);}
+ for(const name of names){let alias;do{const n=sequence++;alias=n<260?'abcdefghijklmnopqrstuvwxyz'[Math.floor(n/10)]+(n%10):n<936?'abcdefghijklmnopqrstuvwxyz'[Math.floor((n-260)/26)]+'abcdefghijklmnopqrstuvwxyz'[(n-260)%26]:'z'+n.toString(36);}while(occupied.has(alias));mapping.set(name,alias);}
  const compact=rename(source,mapping),inverse=new Map([...mapping].map(([name,alias])=>[alias,name]));
  if(rename(compact,inverse)!==source)throw Error('Rule compaction failed exact round-trip verification.');
  return {source:compactContext(compactLocals(compact)),functions:mapping.size};
