@@ -27,13 +27,13 @@ test('request context helpers preserve document paths and field names',()=>{
 });
 
 test('field and default hoisting preserve values, missing optional fields and literal strings',()=>{
- const source="match /databases/{database}/documents {\n // BEGIN GENERATED TEST WORKSPACE RULES\n function calculate(data) { return ["+Array(12).fill('data.amount').join(',')+",'data.amount',"+Array(7).fill("data.get('balance',0)").join(',')+"]; }\n }";
+ const source="match /databases/{database}/documents {\n // BEGIN GENERATED TEST WORKSPACE RULES\n function calculate(data) { return ["+Array(12).fill('data.createdAt').join(',')+",'data.createdAt',"+Array(7).fill("data.get('balance',0)").join(',')+"]; }\n }";
  const result=compactRules(source).source;
  const functions=[...result.matchAll(/function (\w+)\([^)]*\) \{[^{}]*\}/g)];
  const calculator=functions.find(match=>match[0].includes('return ['));assert.ok(calculator);const calculate=calculator[1];
  const evaluate=new Function('input',functions.map(match=>match[0]).join('\n')+'\nreturn '+calculate+'(input);');
  for(const balance of [undefined,0,25]){
-  const input={amount:75,...(balance===undefined?{}:{balance}),get(key,fallback){return key in this?this[key]:fallback;}};
-  assert.deepEqual(evaluate(input),[...Array(12).fill(75),'data.amount',...Array(7).fill(balance??0)]);
+  const input={createdAt:75,...(balance===undefined?{}:{balance}),get(key,fallback){return key in this?this[key]:fallback;}};
+  assert.deepEqual(evaluate(input),[...Array(12).fill(75),'data.createdAt',...Array(7).fill(balance??0)]);
  }
 });

@@ -74,13 +74,22 @@ function compactDataDefaults(source){
  if(!source.includes(anchor))return source;
  const masked=text=>text.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\/[^\n]*|\/\*[\s\S]*?\*\//g,part=>' '.repeat(part.length));
  const layout=masked(source),matches=[],counts=new Map(),occupied=new Set(identifiers(source).map(t=>t.name));
+ // Receipt comparison eagerly reads several optional fields. Keep that small
+ // hot path inline so older offline entries retain their evaluation headroom.
+ const inline=[];
+ for(const fn of layout.matchAll(/\bfunction (?:receiptMarked|legacyCreationFields|validCreditDue|entryNumberFields|billingFields|receiptAccount|staffCash)\([^)]*\)\s*\{/g)){
+  let end=fn.index+fn[0].length,depth=1;
+  while(end<layout.length&&depth){if(layout[end]==='{')depth++;if(layout[end]==='}')depth--;end++;}
+  inline.push([fn.index,end]);
+ }
+
  for(const match of source.matchAll(/\b([A-Za-z_]\w*)\.get\('([A-Za-z_][A-Za-z0-9_-]*)',\s*(?:'[A-Za-z0-9_-]*'|[0-9]+|true|false|null)\)/g)){
-  if(layout[match.index-1]==='.'||['request','resource'].includes(match[1])||layout.slice(match.index,match.index+match[1].length)!==match[1])continue;
+  if(inline.some(([start,end])=>match.index>=start&&match.index<end)||layout[match.index-1]==='.'||['request','resource'].includes(match[1])||layout.slice(match.index,match.index+match[1].length)!==match[1])continue;
   const suffix=match[0].slice(match[1].length);
   matches.push({match,suffix});counts.set(suffix,(counts.get(suffix)||0)+1);
  }
  const getters=new Map();let sequence=0;
- for(const [suffix,count] of counts)if(count>=5){let name;do{name='compactDefault'+sequence++;}while(occupied.has(name));getters.set(suffix,name);}
+ for(const [suffix,count] of counts)if(count>=5&&!suffix.startsWith(".get('officePieces',")){let name;do{name='compactDefault'+sequence++;}while(occupied.has(name));getters.set(suffix,name);}
  let body=source;
  for(const {match,suffix} of matches.reverse())if(getters.has(suffix))body=body.slice(0,match.index)+getters.get(suffix)+'('+match[1]+')'+body.slice(match.index+match[0].length);
  const inverse=new Map([...getters].map(([suffix,name])=>[name,suffix]));let restored=body;
@@ -97,11 +106,18 @@ function compactDataFields(source){
  if(!source.includes(anchor))return source;
  const masked=text=>text.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\/[^\n]*|\/\*[\s\S]*?\*\//g,part=>' '.repeat(part.length));
  const layout=masked(source),matches=[],counts=new Map(),occupied=new Set(identifiers(source).map(t=>t.name));
+ const inline=[];
+ for(const fn of layout.matchAll(/\bfunction (?:receiptMarked|legacyCreationFields|validCreditDue|entryNumberFields|billingFields|receiptAccount|staffCash)\([^)]*\)\s*\{/g)){
+  let end=fn.index+fn[0].length,depth=1;
+  while(end<layout.length&&depth){if(layout[end]==='{')depth++;if(layout[end]==='}')depth--;end++;}
+  inline.push([fn.index,end]);
+ }
+
  for(const match of layout.matchAll(/\b([A-Za-z_]\w*)\.([A-Za-z_]\w*)/g)){
-  if(layout[match.index-1]==='.'||['request','resource'].includes(match[1])||/^\s*\(/.test(layout.slice(match.index+match[0].length)))continue;
+  if(inline.some(([start,end])=>match.index>=start&&match.index<end)||layout[match.index-1]==='.'||['request','resource'].includes(match[1])||/^\s*\(/.test(layout.slice(match.index+match[0].length)))continue;
   matches.push(match);counts.set(match[2],(counts.get(match[2])||0)+1);
  }
- const fields=[...counts].filter(([field,count])=>field.length>=6&&count>=10).map(([field])=>field),getters=new Map();
+ const fields=[...counts].filter(([field,count])=>field.length>=6&&count>=10&&!['amount','quantityPieces','version'].includes(field)).map(([field])=>field),getters=new Map();
  let sequence=0;
  for(const field of fields){let name;do{name='compactField'+sequence++;}while(occupied.has(name));getters.set(field,name);}
  let body=source;
