@@ -6,8 +6,8 @@ on:
       mode:
         description: Backup operation (initialize only after capture deployment)
         type: choice
-        options: [full, preflight, drive-probe, initialize-incremental, incremental, verify-incremental]
-        default: full
+        options: [preflight, drive-probe, initialize-incremental, incremental, verify-incremental]
+        default: incremental
   schedule:
     # 02:00 Pakistan time, with potential GitHub scheduling delays.
     - cron: '0 21 * * *'
@@ -42,20 +42,18 @@ jobs:
           DRIVE_BACKUP_CLIENT_ID: ${{ secrets.DRIVE_BACKUP_CLIENT_ID }}
           DRIVE_BACKUP_CLIENT_SECRET: ${{ secrets.DRIVE_BACKUP_CLIENT_SECRET }}
           DRIVE_BACKUP_FOLDER_ID: ${{ secrets.DRIVE_BACKUP_FOLDER_ID }}
-          BACKUP_RETENTION_ENABLED: 'true'
-          BACKUP_MODE: ${{ inputs.mode || 'full' }}
+          BACKUP_MODE: ${{ inputs.mode || 'incremental' }}
           # Matching app and rules verified in production run 52982994336 (6b32801).
           CAPTURE_DEPLOYMENT_VERIFIED: 'true'
         run: |
           case "$BACKUP_MODE" in
-            full) python scripts/drive-backup.py ;;
             preflight) python scripts/drive-incremental.py --preflight ;;
             initialize-incremental) python scripts/drive-incremental.py --initialize ;;
             incremental) python scripts/drive-incremental.py ;;
             verify-incremental) python scripts/drive-incremental.py --verify-source ;;
             *) exit 1 ;;
           esac
-      - name: Verify Drive checkpoint protocol
+      - name: Verify Drive upload and readback
         if: ${{ inputs.mode == 'drive-probe' }}
         env:
           DRIVE_BACKUP_REFRESH_TOKEN: ${{ secrets.DRIVE_BACKUP_REFRESH_TOKEN }}

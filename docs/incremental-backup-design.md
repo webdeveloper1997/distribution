@@ -1,6 +1,6 @@
 # Incremental Firestore backups to Google Drive
 
-Status: deployment validation in progress. The existing daily full-backup schedule remains active until a production capture release, explicit baseline initialization, and a verified incremental run complete.
+Status: live. Matching capture-enabled app and rules were deployed on 31 December 2026. The initial 5,131-document Drive snapshot and a live incremental reconstruction/source comparison passed. The daily schedule now uses incremental mode at 21:00 UTC (02:00 Pakistan time), with no recurring full-scan mode or automatic full-scan fallback.
 
 ## Capture and permissions
 
@@ -43,3 +43,11 @@ The isolated cutover drill uses real SDK creation, editing and deletion under th
 Initialization must occur after capture enforcement is active. Before cutover, synchronize old pending writes and update the app. Older app versions cannot submit untracked writes under the new rules; reopen or refresh each device before entering new transactions. New-version offline batches retain their original business dates and acquire server tracking metadata when they synchronize.
 
 Backups cover Firestore document data. Firebase Authentication accounts, Security Rules, indexes and external files require separate protection. The repository preserves the app and rule sources. Restore only with explicitly authorized write credentials into a verified target; the backup credential is intentionally read-only. A restored database must start a new capture baseline and archive chain.
+
+## Production cutover evidence
+
+- [Matching app and rules deployment](https://github.com/webdeveloper1997/distribution/actions/runs/52982994336): build, types, unit tests, 78 available financial/workspace cases and isolated restoration passed.
+- [Initial Drive snapshot](https://github.com/webdeveloper1997/distribution/actions/runs/52983577866): 5,131 documents uploaded and verified.
+- [Live incremental source comparison](https://github.com/webdeveloper1997/distribution/actions/runs/52983870342): reconstructed business fields matched all 5,131 source documents. Its zero-change incremental portion used an estimated two document reads; the explicit one-time source comparison adds a full read and is never scheduled.
+
+The workflow records the verified capture deployment directly in version control. Repository-variable editing was unavailable through the connector; no extra permissions or credentials were added.
